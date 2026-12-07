@@ -65,11 +65,14 @@ class Settings(BaseSettings):
     # to be revisited after the first backtests.
     history_path: Path = Path("data/ods001.parquet")
     train_years: int = 10
-    backtest_weeks: int = 8
+    backtest_weeks: int = 52  # a whole year, so every season is in the gate
+    backtest_retrain_weeks: int = 4
+    backtest_workers: int = 1
     model_seed: int = 42
     gate_mae_tolerance: float = 0.01
     gate_coverage_min: float = 0.70
     gate_coverage_max: float = 0.90
+    gate_min_common_days: int = 28
 
     # API. The served model is baked into the image; its version comes from the
     # model's metadata unless set here. Without api_key, /v1/* is open.

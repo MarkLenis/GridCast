@@ -14,6 +14,7 @@ from gridcast.domain.features import FEATURE_SETS
 from gridcast.domain.metrics import QUANTILE_COLUMNS
 
 METADATA_FILE = "model.json"
+DAYS_PER_YEAR = 365.25
 
 
 @dataclass(frozen=True)
@@ -25,7 +26,22 @@ class TrainConfig:
     min_data_in_leaf: int = 200
     feature_fraction: float = 0.9
     calibration_days: int = 28
+    # Refit the boosters on all days, calibration days included, after the margin is set.
+    refit: bool = False
+    # Sample weight halves every this many years back from the last fitted row; None: equal.
+    recency_half_life_years: float | None = None
     seed: int = 42
+
+    def __post_init__(self) -> None:
+        if self.recency_half_life_years is not None and self.recency_half_life_years <= 0:
+            raise ValueError("recency_half_life_years must be positive")
+
+    def weights(self, index: pd.DatetimeIndex) -> np.ndarray | None:
+        """Recency weights per row: 1 for the last row, 0.5 one half-life earlier."""
+        if self.recency_half_life_years is None:
+            return None
+        age_years = (index.max() - index).total_seconds() / 86_400 / DAYS_PER_YEAR
+        return np.power(0.5, age_years.to_numpy() / self.recency_half_life_years)
 
     def params(self, quantile: float) -> dict[str, Any]:
         return {
@@ -59,7 +75,8 @@ class QuantileModel:
     @classmethod
     def fit(cls, features: pd.DataFrame, target: pd.Series, config: TrainConfig) -> Self:
         columns = list(FEATURE_SETS[config.feature_set])
-        data = lgb.Dataset(features[columns], label=target, free_raw_data=False)
+        weight = config.weights(pd.DatetimeIndex(features.index))
+        data = lgb.Dataset(features[columns], label=target, weight=weight, free_raw_data=False)
         boosters = {
             q: lgb.train(config.params(q), data, num_boost_round=config.num_boost_round)
             for q in QUANTILES

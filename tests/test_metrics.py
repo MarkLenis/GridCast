@@ -14,6 +14,7 @@ from gridcast.domain.metrics import (
     daily_mae,
     mae,
     mape,
+    monthly_scores,
     pinball,
     score_slices,
     skill_score,
@@ -50,7 +51,15 @@ DAYS = [date(2026, 12, 24), date(2026, 12, 25), date(2026, 12, 26), date(2026, 1
 
 def test_score_slices() -> None:
     scores = score_slices(results_for(DAYS))
-    assert set(scores.index) == {"all", "workday", "weekend", "holiday", "christmas", "peak"}
+    assert set(scores.index) == {
+        "all",
+        "workday",
+        "weekend",
+        "holiday",
+        "christmas",
+        "peak",
+        "winter",
+    }
     overall = scores.loc["all"]
     assert overall["intervals"] == 4 * 96
     assert overall["mae_model"] == pytest.approx(10.0)
@@ -84,3 +93,18 @@ def test_daily_mae() -> None:
     assert list(daily["day_type"]) == ["workday", "holiday", "weekend", "workday"]
     assert daily["model"].tolist() == pytest.approx([10.0] * 4)
     assert daily[NAIVE].tolist() == pytest.approx([40.0] * 4)
+
+
+def test_season_slices() -> None:
+    days = [date(2026, 1, 5), date(2026, 4, 6), date(2026, 7, 6), date(2026, 10, 5)]
+    scores = score_slices(results_for(days))
+    for season in ("winter", "spring", "summer", "autumn"):
+        assert scores.loc[season, "intervals"] == 96
+
+
+def test_monthly_scores() -> None:
+    monthly = monthly_scores(results_for([*DAYS, date(2027, 1, 4)]))
+    assert list(monthly.index) == ["2026-12", "2027-01"]
+    assert monthly["intervals"].tolist() == [4 * 96, 96]
+    assert monthly["mae_model"].tolist() == pytest.approx([10.0, 10.0])
+    assert monthly["skill_naive"].tolist() == pytest.approx([0.75, 0.75])

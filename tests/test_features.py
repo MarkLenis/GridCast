@@ -4,14 +4,17 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from gridcast.domain.calendar import is_bridge_day, is_christmas_break, is_holiday
 from gridcast.domain.contract import ForecastRun, day_intervals
 from gridcast.domain.features import (
     CALENDAR_FEATURES,
     FEATURE_SETS,
     LOAD_FEATURES,
+    V1_LOAD_FEATURES,
     build_features,
     load_cutoff,
     naive_forecast,
+    reference_days,
     slot_of,
 )
 
@@ -56,6 +59,7 @@ def test_lags_use_same_local_slot() -> None:
     weekly = [code(TARGET - timedelta(k)) * 1000 + 37 for k in (7, 14, 21, 28)]
     assert row["load_weekday_mean"] == pytest.approx(np.mean(weekly))
     assert row["level_d2"] == pytest.approx(code(TARGET - timedelta(2)) * 1000 + 43.5)  # 0..87
+    assert row["load_d3"] == code(TARGET - timedelta(3)) * 1000 + 37
 
 
 def test_calendar_columns() -> None:
@@ -133,6 +137,74 @@ def test_feature_sets_are_known_columns() -> None:
     known = set(CALENDAR_FEATURES + LOAD_FEATURES)
     assert all(set(columns) <= known for columns in FEATURE_SETS.values())
     assert "weekday" not in FEATURE_SETS["no-weekday"]
+
+
+def test_v1_keeps_its_features() -> None:
+    assert FEATURE_SETS["v1"] == CALENDAR_FEATURES + V1_LOAD_FEATURES
+    assert set(FEATURE_SETS["v1.1"]) - set(FEATURE_SETS["v1"]) == {
+        "ref_d7",
+        "ref_mean",
+        "ref_level",
+        "load_d3",
+    }
+
+
+@pytest.mark.parametrize(
+    ("day", "expected"),
+    [
+        # ordinary Tuesday: the last four Tuesdays
+        (TARGET, [date(2026, 12, 1), date(2026, 11, 24), date(2026, 11, 17), date(2026, 11, 10)]),
+        # a week after Armistice Day: the holiday is skipped
+        (
+            date(2026, 11, 18),
+            [date(2026, 11, 4), date(2026, 10, 28), date(2026, 10, 21), date(2026, 10, 14)],
+        ),
+        # Armistice Day: whole Sundays before it, All Saints' Day skipped
+        (
+            date(2026, 11, 11),
+            [date(2026, 11, 8), date(2026, 10, 25), date(2026, 10, 18), date(2026, 10, 11)],
+        ),
+        # Christmas Day: recent ordinary Sundays
+        (
+            date(2026, 12, 25),
+            [date(2026, 12, 20), date(2026, 12, 13), date(2026, 12, 6), date(2026, 11, 29)],
+        ),
+        # second Monday of the break: earlier Mondays, break days included
+        (
+            date(2026, 12, 28),
+            [date(2026, 12, 21), date(2026, 12, 14), date(2026, 12, 7), date(2026, 11, 30)],
+        ),
+        # New Year's Day falls on Friday: Sundays outside the break
+        (
+            date(2027, 1, 1),
+            [date(2026, 12, 20), date(2026, 12, 13), date(2026, 12, 6), date(2026, 11, 29)],
+        ),
+        # the Monday after the break: ordinary Mondays before it
+        (
+            date(2027, 1, 4),
+            [date(2026, 12, 14), date(2026, 12, 7), date(2026, 11, 30), date(2026, 11, 23)],
+        ),
+    ],
+)
+def test_reference_days(day: date, expected: list[date]) -> None:
+    assert reference_days(day) == expected
+
+
+@pytest.mark.parametrize("day", [date(2026, 5, 14), date(2026, 6, 2), date(2026, 8, 17)])
+def test_ordinary_references_are_whole_known_ordinary_days(day: date) -> None:
+    references = reference_days(day)
+    assert len(references) == 4
+    assert all((day - ref).days >= 3 for ref in references)
+    special = (is_holiday, is_bridge_day, is_christmas_break)
+    assert not any(check(ref) for ref in references for check in special)
+
+
+def test_reference_features() -> None:
+    row = build_features(encoded_load(), [TARGET]).iloc[37]
+    codes = [code(ref) for ref in reference_days(TARGET)]
+    assert row["ref_d7"] == codes[0] * 1000 + 37
+    assert row["ref_mean"] == pytest.approx(np.mean(codes) * 1000 + 37)
+    assert row["ref_level"] == pytest.approx(np.mean(codes) * 1000 + 47.5)  # slots 0..95
 
 
 def test_no_target_days() -> None:
