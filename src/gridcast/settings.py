@@ -71,6 +71,20 @@ class Settings(BaseSettings):
     gate_coverage_min: float = 0.70
     gate_coverage_max: float = 0.90
 
+    # API. The served model is baked into the image; its version comes from the
+    # model's metadata unless set here. Without api_key, /v1/* is open.
+    model_dir: Path | None = None
+    model_version: str | None = None
+    api_key: SecretStr | None = None
+    api_host: str = "0.0.0.0"  # the pod listens on all interfaces
+    api_port: int = 8000
+    api_db_timeout_seconds: int = 5
+    api_retry_after_seconds: int = 300
+    api_cache_days: int = 7
+    window_count: int = 3
+    window_metric_days: int = 14
+    summary_days: int = 28
+
 
 @lru_cache
 def get_settings() -> Settings:
