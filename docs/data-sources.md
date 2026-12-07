@@ -23,7 +23,7 @@ Findings:
   `ods001` is refreshed in one daily batch: dataset metadata shows `data_processed`
   09:48 UTC with measurements up to 09:00 UTC that day. At 09:00 Brussels it therefore
   still ends around 09:00 UTC of the day before.
-  **Resolution:** the `daily` workflow ingests `ods002` at 23:30 Brussels, keeping all of
+  **Resolution:** the `daily` workflow ingests `ods002` at 22:55 and 23:10 Brussels, keeping all of
   today except the last ~45 minutes (its measurement lag). The last 3-5 intervals of
   yesterday arrive with the ods001 batch, picked up by the 10:30 UTC run. Features that
   need all of yesterday at 09:00 have to tolerate that tail; the naive baseline does not

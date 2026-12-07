@@ -86,6 +86,16 @@ def read_load(conn: Connection, start: datetime, end: datetime) -> pd.DataFrame:
     return frame.set_index("interval_start").astype("float64")
 
 
+def load_updated_at(conn: Connection, start: datetime, end: datetime) -> datetime | None:
+    """Latest change to grid load rows with start <= interval_start < end."""
+    value: datetime | None = conn.scalar(
+        select(func.max(LOAD.c.updated_at)).where(
+            LOAD.c.interval_start >= start, LOAD.c.interval_start < end
+        )
+    )
+    return value
+
+
 def forecast_exists(conn: Connection, source: str, model_version: str, day: date) -> bool:
     query = select(func.count()).where(
         FORECASTS.c.source == source,
@@ -160,7 +170,7 @@ def upsert_scores(conn: Connection, rows: Sequence[dict[str, Any]]) -> None:
     if not rows:
         return
     stmt = insert(SCORES)
-    keys = ("intervals", "mae", "rmse", "pinball", "coverage")
+    keys = ("intervals", "mae", "rmse", "pinball", "coverage", "load_updated_at")
     conn.execute(
         stmt.on_conflict_do_update(
             index_elements=[SCORES.c.target_day, SCORES.c.source, SCORES.c.model_version],

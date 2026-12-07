@@ -8,7 +8,7 @@ from typing import Any
 
 import httpx
 import pytest
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, func, select, update
 
 from gridcast import cli
 from gridcast.data import cli as data_cli
@@ -22,7 +22,7 @@ from gridcast.settings import Settings, get_settings
 from gridcast.sources.elia import EliaClient
 from gridcast.sources.open_meteo import OpenMeteoClient
 from gridcast.storage import repository
-from gridcast.storage.models import PipelineRun
+from gridcast.storage.models import ForecastScore, GridLoad, PipelineRun
 from gridcast.storage.rawstore import LocalRawStore
 from tests.conftest import Handler, elia_handler, elia_records, json_response, open_meteo_body
 
@@ -172,8 +172,33 @@ def test_daily_cycle_through_cli(
         )
     }
     assert all(s["mae"] > 0 for s in scores)
+    assert all(s["load_updated_at"] is not None for s in scores)
     assert run_cli("evaluate") == 0
     assert output(capsys) == []
+
+    # A later correction of the measured load does not rescore the day.
+    with engine.begin() as conn:
+        conn.execute(
+            update(GridLoad)
+            .where(GridLoad.interval_start >= datetime(2026, 12, 5, 23, tzinfo=UTC))
+            .where(GridLoad.interval_start < datetime(2026, 12, 6, 23, tzinfo=UTC))
+            .values(load_mw=GridLoad.load_mw + 500, updated_at=func.now())
+        )
+    assert run_cli("evaluate") == 0
+    assert output(capsys) == []
+    with engine.connect() as conn:
+        kept = conn.execute(
+            select(ForecastScore.mae, ForecastScore.load_updated_at).where(
+                ForecastScore.target_day == date(2026, 12, 6),
+                ForecastScore.source == NAIVE_SOURCE,
+            )
+        ).one()
+        corrected = conn.scalar(select(func.max(GridLoad.updated_at)))
+    first = next(
+        s for s in scores if s["target_day"] == "2026-12-06" and s["source"] == NAIVE_SOURCE
+    )
+    assert kept.mae == pytest.approx(first["mae"])
+    assert kept.load_updated_at < corrected
 
     assert run_cli("report") == 0
     report = capsys.readouterr().out
@@ -186,7 +211,7 @@ def test_daily_cycle_through_cli(
     with engine.connect() as conn:
         runs = conn.execute(select(PipelineRun.command, PipelineRun.trigger)).all()
     assert ("ingest", "schedule") in runs
-    assert len(runs) == 8
+    assert len(runs) == 9
 
 
 def test_failures_are_recorded_and_reported(

@@ -79,7 +79,11 @@ class Forecast(Base):
 
 
 class ForecastScore(Base):
-    """Error of one forecast series on one local day, computed once actuals are complete."""
+    """Error of one forecast series on one local day, computed once actuals are complete.
+
+    Computed once and never revised: `load_updated_at` records which state of the
+    measured load it used (latest `grid_load.updated_at` of the day).
+    """
 
     __tablename__ = "forecast_scores"
     __table_args__ = (UniqueConstraint("target_day", "source", "model_version"),)
@@ -93,6 +97,7 @@ class ForecastScore(Base):
     rmse: Mapped[float] = mapped_column(Float)
     pinball: Mapped[float | None] = mapped_column(Float)
     coverage: Mapped[float | None] = mapped_column(Float)
+    load_updated_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     computed_at: Mapped[datetime] = mapped_column(UtcDateTime, server_default=func.now())
 
 

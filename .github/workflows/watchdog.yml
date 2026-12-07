@@ -17,8 +17,6 @@ env:
   AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
   AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
   AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-  AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
-  POSTGRES_SERVER: ${{ vars.POSTGRES_SERVER }}
 
 jobs:
   check:
@@ -57,9 +55,3 @@ jobs:
             gh issue create --label watchdog --title "Daily cycle incomplete on $(date -u +%F)" --body-file body.md
           fi
           exit 1
-      - name: Close firewall
-        if: ${{ always() && env.POSTGRES_SERVER != '' }}
-        run: >
-          az postgres flexible-server firewall-rule delete --yes
-          --resource-group "$AZURE_RESOURCE_GROUP" --name "$POSTGRES_SERVER"
-          --rule-name "gh-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
