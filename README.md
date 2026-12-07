@@ -52,12 +52,11 @@ src/gridcast/
   settings.py GRIDCAST_* environment configuration
 azureml/      Azure ML pipeline and job YAML
 infra/        Bicep
-k8s/          Kustomize manifests
+k8s/          Kustomize manifests, Argo Rollouts canary, kind test
 tests/        pytest, no network
 docs/         design notes and source findings
 ```
 
-The Kubernetes manifests arrive with a later stage.
 Dependencies point inward: `domain` imports nothing from the rest of the package.
 Each stage adds its own subcommand to `cli.py` and its settings to `settings.py`.
 
@@ -133,6 +132,19 @@ gridcast train --out models/serving
 docker build --build-arg MODEL_VERSION=v1 -t gridcast .
 docker run --rm -p 8000:8000 -e GRIDCAST_DATABASE_URL=... gridcast serve
 ```
+
+`gridcast smoke <url> [--baseline <url>]` checks a running API as a client: health, the
+served model against the one in the image, the forecast contract and, with a baseline,
+that it answers no worse. The canary analysis and the `deploy` workflow run it.
+
+## Kubernetes
+
+AKS runs the API as an Argo Rollouts `Rollout` with two replicas. A new image, model or
+secret goes to one canary pod first; a Job runs `gridcast smoke` against a canary-only
+Service and compares with the stable pods; a failed check aborts the rollout. The `deploy`
+workflow bakes the champion model from the Azure ML registry into the image, pushes it to
+ACR and rolls it out; CI runs the same manifests in kind, including an aborted canary.
+Details, measured resources and simplifications: [`k8s/README.md`](k8s/README.md).
 
 ## Image
 
