@@ -1,4 +1,8 @@
-"""History input for training and backtest: an ods001 export (Parquet or CSV)."""
+"""History input for training and backtest: database layout or an ods001 export (Parquet or CSV).
+
+Both are read through `data.frames.FIELDS`, the one source-to-database column map,
+so the Azure ML data asset (database layout) and a raw Elia export load the same way.
+"""
 
 import hashlib
 from datetime import date
@@ -6,6 +10,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from gridcast.data.frames import FIELDS
 from gridcast.domain.contract import TIMEZONE, day_intervals
 from gridcast.domain.metrics import (
     ELIA_DAY_AHEAD,
@@ -15,19 +20,24 @@ from gridcast.domain.metrics import (
 )
 from gridcast.errors import InsufficientDataError
 
-TIMESTAMP = "datetime"
-SOURCE_LOAD = "totalload"
+# Database column names (see data.frames).
+TIMESTAMP = "interval_start"
+SOURCE_LOAD = "load_mw"
 LOAD = "load"
 ELIA_COLUMNS = {
-    "weekaheadforecast": ELIA_WEEK_AHEAD,
-    "dayaheadforecast": ELIA_DAY_AHEAD,
-    "dayaheadconfidence10": ELIA_DAY_AHEAD_P10,
-    "dayaheadconfidence90": ELIA_DAY_AHEAD_P90,
+    "week_ahead_p50": ELIA_WEEK_AHEAD,
+    "day_ahead_p50": ELIA_DAY_AHEAD,
+    "day_ahead_p10": ELIA_DAY_AHEAD_P10,
+    "day_ahead_p90": ELIA_DAY_AHEAD_P90,
 }
 
 
 def prepare_history(raw: pd.DataFrame) -> pd.DataFrame:
-    """Index by UTC interval start, keep load and Elia forecasts, sort, drop duplicates."""
+    """Index by UTC interval start, keep load and Elia forecasts, sort, drop duplicates.
+
+    Accepts the database layout or Elia field names (renamed via `FIELDS`).
+    """
+    raw = raw.rename(columns=FIELDS)
     missing = {TIMESTAMP, SOURCE_LOAD, *ELIA_COLUMNS}.difference(raw.columns)
     if missing:
         raise InsufficientDataError(f"history lacks columns {sorted(missing)}")
@@ -37,14 +47,16 @@ def prepare_history(raw: pd.DataFrame) -> pd.DataFrame:
     return frame[~frame.index.duplicated(keep="last")]
 
 
-def read_history(path: Path) -> pd.DataFrame:
+def read_raw(path: Path) -> pd.DataFrame:
     if path.suffix == ".parquet":
-        raw = pd.read_parquet(path)
-    else:
-        with path.open(encoding="utf-8") as handle:
-            header = handle.readline()
-        raw = pd.read_csv(path, sep=";" if header.count(";") > header.count(",") else ",")
-    return prepare_history(raw)
+        return pd.read_parquet(path)
+    with path.open(encoding="utf-8") as handle:
+        header = handle.readline()
+    return pd.read_csv(path, sep=";" if header.count(";") > header.count(",") else ",")
+
+
+def read_history(path: Path) -> pd.DataFrame:
+    return prepare_history(read_raw(path))
 
 
 def file_digest(path: Path) -> str:

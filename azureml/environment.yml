@@ -1,0 +1,6 @@
+# Training environment: the package image plus MLflow for Azure ML (see Dockerfile here).
+# The `train` workflow creates a version per commit with --set image=... version=...
+$schema: https://azuremlschemas.azureedge.net/latest/environment.schema.json
+name: gridcast-train
+image: gridcast-train:latest
+description: gridcast package image with azureml-mlflow, one version per commit.

@@ -70,6 +70,13 @@ jobs:
       - name: API logs
         if: always()
         run: docker logs api || true
+      # The default builder sees the image loaded above.
+      - name: Training image
+        run: |
+          docker buildx build --builder default --load -f azureml/Dockerfile \
+            --build-arg BASE_IMAGE=gridcast:ci -t gridcast-train:ci .
+          docker run --rm gridcast-train:ci python -c "import mlflow, azureml.mlflow"
+          docker run --rm gridcast-train:ci gridcast pipeline --help
 
   infra:
     runs-on: ubuntu-latest

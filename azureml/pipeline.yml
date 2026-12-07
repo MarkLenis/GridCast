@@ -1,0 +1,50 @@
+# Weekly training: backtest -> promotion gate -> final model, all from the package image.
+# The `train` workflow pins inputs with `gridcast pipeline spec` and registers the model
+# only when the gate passed. Manual run with the newest data and environment:
+#   az ml job create --file azureml/pipeline.yml
+$schema: https://azuremlschemas.azureedge.net/latest/pipelineJob.schema.json
+type: pipeline
+display_name: gridcast-train
+experiment_name: gridcast-train
+description: Backtest, promotion gate and final training of the GridCast day-ahead load model.
+settings:
+  default_compute: azureml:cpu-cluster
+  continue_on_step_failure: false
+
+inputs:
+  history:
+    type: uri_file
+    path: azureml:gridcast-history@latest
+  features: v1
+
+outputs:
+  evaluation:
+    type: uri_folder
+  model:
+    type: custom_model
+
+jobs:
+  backtest:
+    type: command
+    component: ./components/backtest.yml
+    inputs:
+      history: ${{parent.inputs.history}}
+      features: ${{parent.inputs.features}}
+
+  gate:
+    type: command
+    component: ./components/gate.yml
+    inputs:
+      candidate: ${{parent.jobs.backtest.outputs.backtest}}
+      history: ${{parent.inputs.history}}
+    outputs:
+      evaluation: ${{parent.outputs.evaluation}}
+
+  train:
+    type: command
+    component: ./components/train.yml
+    inputs:
+      history: ${{parent.inputs.history}}
+      evaluation: ${{parent.jobs.gate.outputs.evaluation}}
+    outputs:
+      model: ${{parent.outputs.model}}

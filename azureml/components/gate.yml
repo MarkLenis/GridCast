@@ -1,0 +1,25 @@
+$schema: https://azuremlschemas.azureedge.net/latest/commandComponent.schema.json
+type: command
+name: gridcast_gate
+display_name: Promotion gate
+description: >-
+  Checks the backtest against the gate rules and the champion (its feature set backtested
+  on the same weeks, or its own backtest for a refresh); never fails on rejection.
+inputs:
+  candidate:
+    type: uri_folder
+  history:
+    type: uri_file
+  champion:
+    type: custom_model
+    optional: true
+outputs:
+  evaluation:
+    type: uri_folder
+environment: azureml:gridcast-train@latest
+command: >-
+  gridcast pipeline gate
+  --candidate ${{inputs.candidate}}
+  --history ${{inputs.history}}
+  $[[--champion ${{inputs.champion}}]]
+  --out ${{outputs.evaluation}}

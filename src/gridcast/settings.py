@@ -85,6 +85,14 @@ class Settings(BaseSettings):
     window_metric_days: int = 14
     summary_days: int = 28
 
+    # Azure ML pipeline job: compute cluster (infra/modules/ml.bicep) and experiment.
+    aml_compute: str = "cpu-cluster"
+    aml_experiment: str = "gridcast-train"
+    # Weekly refresh of the champion's own feature set: compared with the champion's
+    # admitted backtest on common days, looser than gate_mae_tolerance (weekly noise).
+    gate_refresh_mae_tolerance: float = 0.05
+    gate_refresh_min_days: int = 28
+
 
 @lru_cache
 def get_settings() -> Settings:
