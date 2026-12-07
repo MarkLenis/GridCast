@@ -1,5 +1,7 @@
 """Training sets, rolling-origin backtest and single-day forecasts."""
 
+import multiprocessing
+from concurrent.futures import ProcessPoolExecutor
 from datetime import date, timedelta
 
 import pandas as pd
@@ -65,26 +67,69 @@ def results_frame(
     return pd.concat([actual, quantiles, naive_forecast(features), elia], axis=1)
 
 
-def backtest(
-    history: pd.DataFrame, *, end: date, weeks: int, years: int, config: TrainConfig
-) -> pd.DataFrame:
-    """Rolling origin: retrain before each week, then forecast its days one by one.
+_history: pd.DataFrame | None = None  # set in each backtest worker process
 
-    The model for a week is trained only on load known at the first run of
-    that week, so the last hours of D-2 are not labels yet; each day's
-    features follow that day's own cutoff.
+
+def _set_history(history: pd.DataFrame) -> None:
+    global _history
+    _history = history
+
+
+def backtest_block(
+    history: pd.DataFrame, start: date, days: int, years: int, config: TrainConfig
+) -> pd.DataFrame:
+    """Train once for the run of `start`, then forecast `days` days from `start`.
+
+    The model is trained only on load known at that first run, so the last
+    hours of D-2 are not labels yet; each day's features follow its own cutoff.
     """
     load = history[LOAD]
+    known = load[pd.DatetimeIndex(load.index) < pd.Timestamp(load_cutoff(start))]
+    model = train(known, start - timedelta(days=FRESHEST_LAG), years, config)
+    features = build_features(load, date_range(start, start + timedelta(days=days - 1)))
+    return results_frame(history, features, model.predict(features))
+
+
+def _worker_block(start: date, days: int, years: int, config: TrainConfig) -> pd.DataFrame:
+    assert _history is not None
+    return backtest_block(_history, start, days, years, config)
+
+
+def backtest(
+    history: pd.DataFrame,
+    *,
+    end: date,
+    weeks: int,
+    years: int,
+    config: TrainConfig,
+    retrain_every: int = 1,
+    workers: int = 1,
+) -> pd.DataFrame:
+    """Rolling origin over `weeks` weeks ending on `end`: retrain every `retrain_every` weeks.
+
+    Blocks are independent, so `workers` processes may run them in parallel;
+    training is deterministic, so the results do not depend on `workers`.
+    """
+    if retrain_every < 1 or workers < 1:
+        raise ValueError("retrain_every and workers must be at least 1")
     first = end - timedelta(days=DAYS_PER_WEEK * weeks - 1)
-    parts = []
-    for week in range(weeks):
-        start = first + timedelta(days=DAYS_PER_WEEK * week)
-        days = date_range(start, start + timedelta(days=DAYS_PER_WEEK - 1))
-        known = load[pd.DatetimeIndex(load.index) < pd.Timestamp(load_cutoff(start))]
-        model = train(known, start - timedelta(days=FRESHEST_LAG), years, config)
-        features = build_features(load, days)
-        parts.append(results_frame(history, features, model.predict(features)))
-    return pd.concat(parts)
+    blocks = [
+        (
+            first + timedelta(weeks=week),
+            DAYS_PER_WEEK * min(retrain_every, weeks - week),
+            years,
+            config,
+        )
+        for week in range(0, weeks, retrain_every)
+    ]
+    if workers == 1 or len(blocks) == 1:
+        return pd.concat([backtest_block(history, *block) for block in blocks])
+    # spawn, not fork: LightGBM's OpenMP runtime does not survive a fork
+    context = multiprocessing.get_context("spawn")
+    with ProcessPoolExecutor(
+        min(workers, len(blocks)), context, initializer=_set_history, initargs=(history,)
+    ) as pool:
+        return pd.concat(pool.map(_worker_block, *zip(*blocks, strict=True)))
 
 
 def to_quantile_forecasts(quantiles: pd.DataFrame) -> list[QuantileForecast]:

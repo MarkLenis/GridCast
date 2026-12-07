@@ -14,6 +14,9 @@ from gridcast.domain.features import FEATURE_SETS
 from gridcast.domain.metrics import QUANTILE_COLUMNS
 
 METADATA_FILE = "model.json"
+DAYS_PER_YEAR = 365.25
+CALIBRATIONS = ("constant", "scaled")
+MIN_WIDTH_MW = 1.0  # floor for the raw P10-P90 width in scaled calibration
 
 
 @dataclass(frozen=True)
@@ -25,7 +28,24 @@ class TrainConfig:
     min_data_in_leaf: int = 200
     feature_fraction: float = 0.9
     calibration_days: int = 28
+    # "constant" adds the same margin to every interval; "scaled" a multiple of its raw width.
+    calibration: str = "constant"
+    # Sample weight halves every this many years back from the last fitted row; None: equal.
+    recency_half_life_years: float | None = None
     seed: int = 42
+
+    def __post_init__(self) -> None:
+        if self.calibration not in CALIBRATIONS:
+            raise ValueError(f"calibration must be one of {CALIBRATIONS}")
+        if self.recency_half_life_years is not None and self.recency_half_life_years <= 0:
+            raise ValueError("recency_half_life_years must be positive")
+
+    def weights(self, index: pd.DatetimeIndex) -> np.ndarray | None:
+        """Recency weights per row: 1 for the last row, 0.5 one half-life earlier."""
+        if self.recency_half_life_years is None:
+            return None
+        age_years = (index.max() - index).total_seconds() / 86_400 / DAYS_PER_YEAR
+        return np.power(0.5, age_years.to_numpy() / self.recency_half_life_years)
 
     def params(self, quantile: float) -> dict[str, Any]:
         return {
@@ -45,7 +65,10 @@ class TrainConfig:
 
 @dataclass
 class QuantileModel:
-    """P10/P50/P90 boosters; `margin` widens P10-P90 to the target coverage (conformal)."""
+    """P10/P50/P90 boosters; `margin` widens P10-P90 to the target coverage (conformal).
+
+    With "scaled" calibration `margin` is a share of each row's raw P10-P90 width.
+    """
 
     config: TrainConfig
     boosters: dict[float, lgb.Booster]
@@ -59,7 +82,8 @@ class QuantileModel:
     @classmethod
     def fit(cls, features: pd.DataFrame, target: pd.Series, config: TrainConfig) -> Self:
         columns = list(FEATURE_SETS[config.feature_set])
-        data = lgb.Dataset(features[columns], label=target, free_raw_data=False)
+        weight = config.weights(pd.DatetimeIndex(features.index))
+        data = lgb.Dataset(features[columns], label=target, weight=weight, free_raw_data=False)
         boosters = {
             q: lgb.train(config.params(q), data, num_boost_round=config.num_boost_round)
             for q in QUANTILES
@@ -70,9 +94,15 @@ class QuantileModel:
         """Set `margin` so that P10-P90 covers `coverage` of held-out rows (split conformal)."""
         raw = self._raw(features)
         actual = target.to_numpy(dtype=float)
-        scores = np.maximum(raw[:, 0] - actual, actual - raw[:, -1])
+        scores = np.maximum(raw[:, 0] - actual, actual - raw[:, -1]) / self._unit(raw)
         level = min(1.0, np.ceil((len(scores) + 1) * coverage) / len(scores))
         self.margin = float(np.quantile(scores, level, method="higher"))
+
+    def _unit(self, raw: np.ndarray) -> np.ndarray:
+        """What `margin` is measured in per row: 1 MW, or the raw interval width."""
+        if self.config.calibration == "scaled":
+            return np.asarray(np.maximum(raw[:, -1] - raw[:, 0], MIN_WIDTH_MW))
+        return np.ones(len(raw))
 
     def _raw(self, features: pd.DataFrame) -> np.ndarray:
         return np.sort(
@@ -86,8 +116,9 @@ class QuantileModel:
         """P10, P50 and P90 per row; quantiles never cross."""
         raw = self._raw(features)
         median = raw[:, 1]
-        low = np.minimum(raw[:, 0] - self.margin, median)
-        high = np.maximum(raw[:, 2] + self.margin, median)
+        margin = self.margin * self._unit(raw)
+        low = np.minimum(raw[:, 0] - margin, median)
+        high = np.maximum(raw[:, 2] + margin, median)
         return pd.DataFrame(
             np.column_stack([low, median, high]),
             index=features.index,

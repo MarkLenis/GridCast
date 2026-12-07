@@ -132,6 +132,73 @@ def test_backtest_trains_only_on_load_known_at_first_run(
     assert latest < pd.Timestamp(load_cutoff(last_day + timedelta(days=2)))
 
 
+def test_backtest_retrains_every_few_weeks(
+    history: pd.DataFrame, end: date, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[date] = []
+
+    def spy(load: pd.Series, last_day: date, years: int, config: TrainConfig) -> QuantileModel:
+        seen.append(last_day)
+        return train(load, last_day, years, config)
+
+    monkeypatch.setattr(training, "train", spy)
+    results = backtest(history, end=end, weeks=3, years=1, config=CONFIG, retrain_every=2)
+    first = end - timedelta(days=20)
+    assert seen == [first - timedelta(days=2), first + timedelta(days=12)]
+    assert len(results) == len([t for i in range(21) for t in day_intervals(first + timedelta(i))])
+
+
+def test_parallel_backtest_matches_serial(
+    history: pd.DataFrame, end: date, results: pd.DataFrame
+) -> None:
+    parallel = backtest(history, end=end, weeks=2, years=1, config=CONFIG, workers=2)
+    pd.testing.assert_frame_equal(parallel, results)
+
+
+def test_backtest_rejects_bad_schedule(history: pd.DataFrame, end: date) -> None:
+    with pytest.raises(ValueError, match="at least 1"):
+        backtest(history, end=end, weeks=1, years=1, config=CONFIG, retrain_every=0)
+
+
+def test_recency_weights() -> None:
+    last = pd.Timestamp("2026-01-01", tz="UTC")
+    index = pd.DatetimeIndex([last - pd.Timedelta(days=365.25 * k) for k in (2, 1, 0)])
+    weights = TrainConfig(recency_half_life_years=1).weights(index)
+    assert weights is not None
+    assert weights.tolist() == pytest.approx([0.25, 0.5, 1.0])
+    assert TrainConfig().weights(index) is None
+
+
+def test_config_rejects_bad_values() -> None:
+    with pytest.raises(ValueError, match="positive"):
+        TrainConfig(recency_half_life_years=0)
+    with pytest.raises(ValueError, match="calibration"):
+        TrainConfig(calibration="per-hour")
+
+
+def test_recency_weights_change_the_model(
+    model: QuantileModel, history: pd.DataFrame, end: date
+) -> None:
+    weighted = train(history[LOAD], end, 1, replace(CONFIG, recency_half_life_years=0.05))
+    features = build_features(history[LOAD], [end])
+    assert not np.allclose(weighted.predict(features)[P50], model.predict(features)[P50])
+
+
+def test_scaled_calibration(history: pd.DataFrame, end: date, tmp_path: Path) -> None:
+    scaled = train(history[LOAD], end, 1, replace(CONFIG, calibration="scaled"))
+    features, target = training_set(history[LOAD], end, 1)
+    held_out = features.index >= features.index[-14 * 96]
+    predicted = scaled.predict(features[held_out])
+    assert coverage(target[held_out], predicted[P10], predicted[P90]) >= 0.8
+    raw = scaled._raw(features[held_out])
+    ratio = (predicted[P90] - predicted[P10]).to_numpy() / (raw[:, 2] - raw[:, 0])
+    assert np.median(ratio) == pytest.approx(1 + 2 * scaled.margin)  # unless P50 clips a side
+    scaled.save(tmp_path)
+    loaded = QuantileModel.load(tmp_path)
+    assert loaded.config.calibration == "scaled"
+    pd.testing.assert_frame_equal(loaded.predict(features[held_out]), predicted)
+
+
 def test_backtest_beats_naive_and_passes_gate(results: pd.DataFrame) -> None:
     decision = evaluate_gate(results, GateRules(coverage_min=0.6, coverage_max=0.95))
     assert decision.passed, decision.checks
