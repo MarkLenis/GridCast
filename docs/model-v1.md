@@ -55,7 +55,7 @@ Last 8 weeks (2026-10-12 to 2026-12-06):
 
 | Slice | MAE v1 | vs naive | vs Elia week-ahead | vs Elia day-ahead | P10-P90 coverage |
 |---|---|---|---|---|---|
-| all | 289 | +0.39 | +0.29 | +0.08 | 0.76 |
+| all | 289 | +0.39 | +0.28 | +0.08 | 0.76 |
 | workday | 310 | +0.39 | +0.26 | +0.08 | 0.73 |
 | weekend | 222 | +0.40 | +0.38 | +0.12 | 0.88 |
 | holiday | 385 | +0.37 | +0.09 | -0.16 | 0.58 |
@@ -67,7 +67,7 @@ Other 8-week windows, same code:
 
 | Window ending | MAE v1 | vs naive | vs Elia week-ahead | vs Elia day-ahead | Coverage |
 |---|---|---|---|---|---|
-| 2025-12-07 | 415 | +0.26 | -0.11 | -0.17 | 0.73 |
+| 2025-12-07 | 415 | +0.26 | -0.11 | -0.17 | 0.72 |
 | 2026-06-30 | 317 | +0.32 | +0.15 | +0.01 | 0.67 |
 
 Findings:
