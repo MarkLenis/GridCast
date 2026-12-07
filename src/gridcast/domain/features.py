@@ -7,6 +7,11 @@ day is D-2. D-2 itself is read by an evening run before ods001 refreshes, so
 its last hours may be missing at issue time: only D-2 before 22:00 local is
 used, in training and serving alike. Lags are taken by local day and slot
 rather than by a fixed number of hours, so DST days line up by wall-clock time.
+
+Reference days (`ref_*`) pick past days that behave like D: recent Sundays
+for a public holiday, the same days of earlier Christmas breaks for a
+Christmas day, and recent ordinary days of the same weekday otherwise, so a
+holiday is never the reference of the ordinary day a week after it.
 """
 
 from collections.abc import Sequence
@@ -15,7 +20,12 @@ from datetime import UTC, date, datetime, time, timedelta
 import numpy as np
 import pandas as pd
 
-from gridcast.domain.calendar import is_bridge_day, is_christmas_break, is_holiday
+from gridcast.domain.calendar import (
+    christmas_break,
+    is_bridge_day,
+    is_christmas_break,
+    is_holiday,
+)
 from gridcast.domain.contract import INTERVAL, TIMEZONE, day_intervals
 
 SLOTS_PER_DAY = 96
@@ -25,6 +35,11 @@ FRESHEST_DAY_END = time(22, 0)  # D-2 is used only before this local time
 FRESHEST_DAY_SLOTS = (FRESHEST_DAY_END.hour * 60 + FRESHEST_DAY_END.minute) // (
     INTERVAL.seconds // 60
 )
+SUNDAY = 6
+REFERENCE_DAYS = 4  # reference days averaged in ref_mean
+REFERENCE_SEARCH_DAYS = 84  # how far back ordinary and holiday references are sought
+REFERENCE_MIN_LAG = FRESHEST_LAG + 1  # whole days only: D-2 is partly unknown
+DECEMBER = 12
 
 CALENDAR_FEATURES = (
     "slot",
@@ -34,9 +49,14 @@ CALENDAR_FEATURES = (
     "bridge",
     "christmas",
 )
-LOAD_FEATURES = ("load_d2", "load_d7", "load_weekday_mean", "level_d2", "level_d7")
+V1_LOAD_FEATURES = ("load_d2", "load_d7", "load_weekday_mean", "level_d2", "level_d7")
+REFERENCE_FEATURES = ("ref_d7", "ref_mean", "ref_level")
+LOAD_FEATURES = V1_LOAD_FEATURES + REFERENCE_FEATURES
 FEATURE_SETS: dict[str, tuple[str, ...]] = {
-    "v1": CALENDAR_FEATURES + LOAD_FEATURES,
+    "v1": CALENDAR_FEATURES + V1_LOAD_FEATURES,
+    # Calendar-aware references in place of the plain weekly lags.
+    "refs": (*CALENDAR_FEATURES, "load_d2", "level_d2", *REFERENCE_FEATURES),
+    "refs+lags": CALENDAR_FEATURES + LOAD_FEATURES,
     # Control model that must fail the gate: no weekday and no weekly lags.
     "no-weekday": ("slot", "day_of_year", "holiday", "bridge", "christmas", "load_d2", "level_d2"),
 }
@@ -69,6 +89,37 @@ def load_grid(load: pd.Series) -> pd.DataFrame:
     return grid.reindex(columns=range(SLOTS_PER_DAY))
 
 
+def is_special_day(day: date) -> bool:
+    return is_holiday(day) or is_bridge_day(day) or is_christmas_break(day)
+
+
+def _same_date(day: date, years_back: int) -> date | None:
+    try:
+        return day.replace(year=day.year - years_back)
+    except ValueError:  # 29 February
+        return None
+
+
+def reference_days(day: date) -> list[date]:
+    """Up to `REFERENCE_DAYS` whole past days that behave like `day`, most recent first."""
+    if is_christmas_break(day):
+        if is_holiday(day):  # 25 December, 1 January: the same date in earlier years
+            years = (_same_date(day, k) for k in range(1, REFERENCE_DAYS + 1))
+            picks = [d for d in years if d is not None]
+        else:  # the same day of earlier breaks, which all start on a Monday
+            start = christmas_break(day.year if day.month == DECEMBER else day.year - 1)[0]
+            offset = day - start
+            earlier = (christmas_break(start.year - k)[0] + offset for k in range(1, 5))
+            picks = [d for d in earlier if not is_holiday(d)]
+    else:
+        back = (day - timedelta(days=k) for k in range(REFERENCE_MIN_LAG, REFERENCE_SEARCH_DAYS))
+        if is_holiday(day):
+            picks = [d for d in back if d.weekday() == SUNDAY and not is_special_day(d)]
+        else:
+            picks = [d for d in back if d.weekday() == day.weekday() and not is_special_day(d)]
+    return picks[:REFERENCE_DAYS]
+
+
 def build_features(load: pd.Series, target_days: Sequence[date]) -> pd.DataFrame:
     """Feature rows for every interval of `target_days`, indexed by UTC interval start.
 
@@ -99,6 +150,22 @@ def build_features(load: pd.Series, target_days: Sequence[date]) -> pd.DataFrame
         return levels.reindex(row_day - timedelta(days=days_back)).to_numpy(dtype=float)
 
     weekly = pd.DataFrame({k: lag(k) for k in WEEKDAY_LAGS})
+    picked = {day: reference_days(day) for day in days}
+    row_references = [picked[day] for day in row_day]
+
+    def reference_day(position: int) -> np.ndarray:
+        return np.array(
+            [refs[position] if len(refs) > position else date.min for refs in row_references]
+        )
+
+    def reference(position: int) -> np.ndarray:
+        keys = pd.MultiIndex.from_arrays([reference_day(position), slots])
+        return cells.reindex(keys).to_numpy(dtype=float)
+
+    references = pd.DataFrame({k: reference(k) for k in range(REFERENCE_DAYS)})
+    reference_level = pd.DataFrame(
+        {k: level.reindex(reference_day(k)).to_numpy(dtype=float) for k in range(REFERENCE_DAYS)}
+    )
     calendar = pd.DataFrame(
         {
             "weekday": [d.weekday() for d in days],
@@ -119,6 +186,9 @@ def build_features(load: pd.Series, target_days: Sequence[date]) -> pd.DataFrame
             "load_weekday_mean": weekly.mean(axis=1).to_numpy(),
             "level_d2": on_day(early_level, FRESHEST_LAG),
             "level_d7": on_day(level, 7),
+            "ref_d7": references[0].to_numpy(),
+            "ref_mean": references.mean(axis=1).to_numpy(),
+            "ref_level": reference_level.mean(axis=1).to_numpy(),
         },
         index=starts,
     )
