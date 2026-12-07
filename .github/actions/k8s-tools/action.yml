@@ -1,0 +1,32 @@
+name: k8s-tools
+description: >
+  Pinned kubectl, kustomize, kubeconform, kind and the Argo Rollouts kubectl plugin,
+  shared by ci and deploy so both build and apply the manifests with the same tools.
+  Exports ARGO_ROLLOUTS_VERSION: the controller is installed from the same release.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        KUBECTL_VERSION: v1.36.1
+        KUSTOMIZE_VERSION: v5.8.0
+        KUBECONFORM_VERSION: v0.8.0
+        KIND_VERSION: v0.33.0
+        ARGO_ROLLOUTS_VERSION: v1.10.2
+      run: |
+        bin="$HOME/.local/k8s-tools"
+        mkdir -p "$bin"
+        get() { curl -fsSL --retry 3 "$@"; }
+        get -o "$bin/kubectl" "https://dl.k8s.io/release/$KUBECTL_VERSION/bin/linux/amd64/kubectl"
+        get -o "$bin/kind" "https://github.com/kubernetes-sigs/kind/releases/download/$KIND_VERSION/kind-linux-amd64"
+        get -o "$bin/kubectl-argo-rollouts" \
+          "https://github.com/argoproj/argo-rollouts/releases/download/$ARGO_ROLLOUTS_VERSION/kubectl-argo-rollouts-linux-amd64"
+        get "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2F$KUSTOMIZE_VERSION/kustomize_${KUSTOMIZE_VERSION}_linux_amd64.tar.gz" \
+          | tar -xz -C "$bin" kustomize
+        get "https://github.com/yannh/kubeconform/releases/download/$KUBECONFORM_VERSION/kubeconform-linux-amd64.tar.gz" \
+          | tar -xz -C "$bin" kubeconform
+        chmod +x "$bin"/*
+        echo "$bin" >> "$GITHUB_PATH"
+        echo "ARGO_ROLLOUTS_VERSION=$ARGO_ROLLOUTS_VERSION" >> "$GITHUB_ENV"
+        "$bin/kubectl" version --client
+        "$bin/kustomize" version

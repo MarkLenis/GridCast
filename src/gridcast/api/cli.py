@@ -1,4 +1,4 @@
-"""`gridcast serve`: run the API with uvicorn."""
+"""`gridcast serve` runs the API with uvicorn; `gridcast smoke` checks a running one."""
 
 import argparse
 import logging
@@ -7,6 +7,7 @@ from typing import Any
 import uvicorn
 from fastapi import FastAPI
 
+from gridcast.api import smoke
 from gridcast.api.app import create_app
 from gridcast.api.chain import ForecastService
 from gridcast.api.serving_model import load_serving_model
@@ -38,3 +39,4 @@ def register(commands: Any) -> None:
     parser.add_argument("--host", help="default GRIDCAST_API_HOST")
     parser.add_argument("--port", type=int, help="default GRIDCAST_API_PORT")
     parser.set_defaults(handler=_serve)
+    smoke.register(commands)
