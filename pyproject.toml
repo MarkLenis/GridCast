@@ -8,6 +8,7 @@ dependencies = [
     "alembic>=1.20",
     "azure-identity>=1.27",
     "azure-storage-blob>=12.27",
+    "fastapi>=0.165.2",
     "httpx>=0.28",
     "lightgbm>=4.5",
     "numpy>=2.0",
@@ -19,6 +20,7 @@ dependencies = [
     "pydantic-settings>=2.7",
     "pyyaml>=6.0.4",
     "sqlalchemy>=2.1",
+    "uvicorn>=0.56.0",
 ]
 
 [project.scripts]

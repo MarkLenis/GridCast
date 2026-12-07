@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 import httpx
 
 from gridcast import __version__
+from gridcast.api import cli as api_cli
 from gridcast.data import cli as data_cli
 from gridcast.modeling import commands as modeling_commands
 from gridcast.pipeline import cli as pipeline_cli
@@ -47,6 +48,7 @@ def build_parser() -> argparse.ArgumentParser:
     modeling_commands.register(commands)
     storage_cli.register(commands)
     data_cli.register(commands)
+    api_cli.register(commands)
     pipeline_cli.register(commands)
     return parser
 

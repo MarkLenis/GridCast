@@ -19,3 +19,7 @@ class InsufficientDataError(GridcastError):
 
 class DataValidationError(GridcastError):
     """A data slice failed validation and was not stored."""
+
+
+class StoreUnavailableError(GridcastError):
+    """The database could not be reached; the API serves from its cache or answers 503."""
