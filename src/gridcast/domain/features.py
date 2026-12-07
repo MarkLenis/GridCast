@@ -8,10 +8,10 @@ its last hours may be missing at issue time: only D-2 before 22:00 local is
 used, in training and serving alike. Lags are taken by local day and slot
 rather than by a fixed number of hours, so DST days line up by wall-clock time.
 
-Reference days (`ref_*`) pick past days that behave like D: recent Sundays
-for a public holiday, the same days of earlier Christmas breaks for a
-Christmas day, and recent ordinary days of the same weekday otherwise, so a
-holiday is never the reference of the ordinary day a week after it.
+Reference days (`ref_*`) pick recent past days that behave like D: Sundays
+for a public holiday, days of the same weekday otherwise, skipping holidays,
+bridge days and Christmas holidays (the latter count only for Christmas
+days), so a holiday is never the reference of the ordinary day after it.
 """
 
 from collections.abc import Sequence
@@ -21,7 +21,6 @@ import numpy as np
 import pandas as pd
 
 from gridcast.domain.calendar import (
-    christmas_break,
     is_bridge_day,
     is_christmas_break,
     is_holiday,
@@ -39,7 +38,6 @@ SUNDAY = 6
 REFERENCE_DAYS = 4  # reference days averaged in ref_mean
 REFERENCE_SEARCH_DAYS = 84  # how far back ordinary and holiday references are sought
 REFERENCE_MIN_LAG = FRESHEST_LAG + 1  # whole days only: D-2 is partly unknown
-DECEMBER = 12
 DAYS_PER_YEAR = 365.25
 
 CALENDAR_FEATURES = (
@@ -99,30 +97,15 @@ def is_special_day(day: date) -> bool:
     return is_holiday(day) or is_bridge_day(day) or is_christmas_break(day)
 
 
-def _same_date(day: date, years_back: int) -> date | None:
-    try:
-        return day.replace(year=day.year - years_back)
-    except ValueError:  # 29 February
-        return None
-
-
 def reference_days(day: date) -> list[date]:
     """Up to `REFERENCE_DAYS` whole past days that behave like `day`, most recent first."""
-    if is_christmas_break(day):
-        if is_holiday(day):  # 25 December, 1 January: the same date in earlier years
-            years = (_same_date(day, k) for k in range(1, REFERENCE_DAYS + 1))
-            picks = [d for d in years if d is not None]
-        else:  # the same day of earlier breaks, which all start on a Monday
-            start = christmas_break(day.year if day.month == DECEMBER else day.year - 1)[0]
-            offset = day - start
-            earlier = (christmas_break(start.year - k)[0] + offset for k in range(1, 5))
-            picks = [d for d in earlier if not is_holiday(d)]
+    back = [day - timedelta(days=k) for k in range(REFERENCE_MIN_LAG, REFERENCE_SEARCH_DAYS)]
+    if is_holiday(day):
+        picks = [d for d in back if d.weekday() == SUNDAY and not is_special_day(d)]
+    elif is_christmas_break(day):  # earlier break days count, holidays do not
+        picks = [d for d in back if d.weekday() == day.weekday() and not is_holiday(d)]
     else:
-        back = (day - timedelta(days=k) for k in range(REFERENCE_MIN_LAG, REFERENCE_SEARCH_DAYS))
-        if is_holiday(day):
-            picks = [d for d in back if d.weekday() == SUNDAY and not is_special_day(d)]
-        else:
-            picks = [d for d in back if d.weekday() == day.weekday() and not is_special_day(d)]
+        picks = [d for d in back if d.weekday() == day.weekday() and not is_special_day(d)]
     return picks[:REFERENCE_DAYS]
 
 

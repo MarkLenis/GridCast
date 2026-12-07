@@ -169,6 +169,13 @@ def test_recency_weights() -> None:
     assert TrainConfig().weights(index) is None
 
 
+def test_tail_quantiles_can_have_their_own_leaf_size() -> None:
+    config = TrainConfig(min_data_in_leaf=200, tail_min_data_in_leaf=800, lambda_l2=5.0)
+    assert [config.params(q)["min_data_in_leaf"] for q in (0.1, 0.5, 0.9)] == [800, 200, 800]
+    assert config.params(0.5)["lambda_l2"] == 5.0
+    assert TrainConfig().params(0.1)["min_data_in_leaf"] == 200
+
+
 def test_config_rejects_bad_values() -> None:
     with pytest.raises(ValueError, match="positive"):
         TrainConfig(recency_half_life_years=0)

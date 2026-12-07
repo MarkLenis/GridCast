@@ -18,6 +18,7 @@ DAYS_PER_YEAR = 365.25
 CALIBRATIONS = ("constant", "scaled")
 TARGETS = ("load", "residual")
 RESIDUAL_BASE = "load_weekday_mean"  # with target "residual" the boosters learn load minus this
+MEDIAN = 0.5
 MIN_WIDTH_MW = 1.0  # floor for the raw P10-P90 width in scaled calibration
 
 
@@ -28,6 +29,9 @@ class TrainConfig:
     learning_rate: float = 0.05
     num_leaves: int = 31
     min_data_in_leaf: int = 200
+    # P10/P90 only; None: the same as P50
+    tail_min_data_in_leaf: int | None = None
+    lambda_l2: float = 0.0
     feature_fraction: float = 0.9
     calibration_days: int = 28
     # "constant" adds the same margin to every interval; "scaled" a multiple of its raw width.
@@ -61,7 +65,12 @@ class TrainConfig:
             "alpha": quantile,
             "learning_rate": self.learning_rate,
             "num_leaves": self.num_leaves,
-            "min_data_in_leaf": self.min_data_in_leaf,
+            "min_data_in_leaf": (
+                self.min_data_in_leaf
+                if quantile == MEDIAN or self.tail_min_data_in_leaf is None
+                else self.tail_min_data_in_leaf
+            ),
+            "lambda_l2": self.lambda_l2,
             "feature_fraction": self.feature_fraction,
             "seed": self.seed,
             "deterministic": True,

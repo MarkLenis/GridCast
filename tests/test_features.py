@@ -172,13 +172,26 @@ def test_v1_keeps_its_features() -> None:
             date(2026, 11, 11),
             [date(2026, 11, 8), date(2026, 10, 25), date(2026, 10, 18), date(2026, 10, 11)],
         ),
-        # Christmas Day: the same date in earlier years
+        # Christmas Day: recent ordinary Sundays
         (
             date(2026, 12, 25),
-            [date(2025, 12, 25), date(2024, 12, 25), date(2023, 12, 25), date(2022, 12, 25)],
+            [date(2026, 12, 20), date(2026, 12, 13), date(2026, 12, 6), date(2026, 11, 29)],
         ),
-        # second Monday of the break: second Mondays of earlier breaks, New Year's Day skipped
-        (date(2026, 12, 28), [date(2025, 12, 29), date(2024, 12, 30), date(2023, 1, 2)]),
+        # second Monday of the break: earlier Mondays, break days included
+        (
+            date(2026, 12, 28),
+            [date(2026, 12, 21), date(2026, 12, 14), date(2026, 12, 7), date(2026, 11, 30)],
+        ),
+        # New Year's Day falls on Friday: Sundays outside the break
+        (
+            date(2027, 1, 1),
+            [date(2026, 12, 20), date(2026, 12, 13), date(2026, 12, 6), date(2026, 11, 29)],
+        ),
+        # the Monday after the break: ordinary Mondays before it
+        (
+            date(2027, 1, 4),
+            [date(2026, 12, 14), date(2026, 12, 7), date(2026, 11, 30), date(2026, 11, 23)],
+        ),
     ],
 )
 def test_reference_days(day: date, expected: list[date]) -> None:
