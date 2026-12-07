@@ -16,16 +16,24 @@ Defined in [`src/gridcast/domain/contract.py`](src/gridcast/domain/contract.py).
 
 ```
 src/gridcast/
-  domain/     pure logic: contract, features, metrics (no I/O)
+  domain/     pure logic: contract, calendar, features, metrics (no I/O)
   sources/    HTTP clients for Elia and Open-Meteo
+  data/       ingestion and validation
+  storage/    PostgreSQL models, repositories, Alembic migrations
+  modeling/   training, backtest, admission rules
+  api/        FastAPI service
   cli.py      `gridcast <command>` entry point used everywhere
   settings.py GRIDCAST_* environment configuration
+azureml/      Azure ML pipeline and job YAML
+infra/        Bicep
+k8s/          Kustomize manifests
 tests/        pytest, no network
 docs/         design notes and source findings
 ```
 
-Later stages add `storage/`, `api/`, `azureml/`, `infra/` (Bicep) and `k8s/` (Kustomize).
+Only `domain/` and `sources/` exist so far; the rest arrive with later stages.
 Dependencies point inward: `domain` imports nothing from the rest of the package.
+Each stage adds its own subcommand to `cli.py` and its settings to `settings.py`.
 
 ## Development
 
