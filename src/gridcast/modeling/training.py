@@ -10,6 +10,7 @@ from gridcast.domain.features import (
     LOAD_FEATURES,
     WEEKDAY_LAGS,
     build_features,
+    load_cutoff,
     naive_forecast,
 )
 from gridcast.domain.metrics import ACTUAL, COVERAGE_TARGET, P10, P50, P90
@@ -69,8 +70,9 @@ def backtest(
 ) -> pd.DataFrame:
     """Rolling origin: retrain before each week, then forecast its days one by one.
 
-    The model for a week sees only target days whose load was known at the
-    first run of that week; each day's features follow that day's own cutoff.
+    The model for a week is trained only on load known at the first run of
+    that week, so the last hours of D-2 are not labels yet; each day's
+    features follow that day's own cutoff.
     """
     load = history[LOAD]
     first = end - timedelta(days=DAYS_PER_WEEK * weeks - 1)
@@ -78,7 +80,8 @@ def backtest(
     for week in range(weeks):
         start = first + timedelta(days=DAYS_PER_WEEK * week)
         days = date_range(start, start + timedelta(days=DAYS_PER_WEEK - 1))
-        model = train(load, start - timedelta(days=FRESHEST_LAG), years, config)
+        known = load[pd.DatetimeIndex(load.index) < pd.Timestamp(load_cutoff(start))]
+        model = train(known, start - timedelta(days=FRESHEST_LAG), years, config)
         features = build_features(load, days)
         parts.append(results_frame(history, features, model.predict(features)))
     return pd.concat(parts)

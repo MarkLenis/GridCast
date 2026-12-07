@@ -7,9 +7,10 @@ import pandas as pd
 import pytest
 
 from gridcast.domain.contract import day_intervals
-from gridcast.domain.features import build_features
+from gridcast.domain.features import build_features, load_cutoff
 from gridcast.domain.metrics import ACTUAL, NAIVE, P10, P50, P90, coverage, daily_mae
 from gridcast.errors import InsufficientDataError
+from gridcast.modeling import training
 from gridcast.modeling.gate import GateRules, evaluate_gate
 from gridcast.modeling.history import LOAD, last_complete_day
 from gridcast.modeling.model import QuantileModel, TrainConfig
@@ -114,6 +115,21 @@ def test_backtest_covers_every_interval(results: pd.DataFrame, end: date) -> Non
     days = [end - timedelta(days=13 - i) for i in range(14)]
     assert list(results.index) == [t for d in days for t in day_intervals(d)]
     assert results[[ACTUAL, P10, P50, P90, NAIVE]].notna().all().all()
+
+
+def test_backtest_trains_only_on_load_known_at_first_run(
+    history: pd.DataFrame, end: date, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[tuple[date, pd.Timestamp]] = []
+
+    def spy(load: pd.Series, last_day: date, years: int, config: TrainConfig) -> QuantileModel:
+        seen.append((last_day, pd.Timestamp(load.index.max())))
+        return train(load, last_day, years, config)
+
+    monkeypatch.setattr(training, "train", spy)
+    backtest(history, end=end, weeks=1, years=1, config=CONFIG)
+    [(last_day, latest)] = seen
+    assert latest < pd.Timestamp(load_cutoff(last_day + timedelta(days=2)))
 
 
 def test_backtest_beats_naive_and_passes_gate(results: pd.DataFrame) -> None:
