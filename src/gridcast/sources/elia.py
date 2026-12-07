@@ -39,6 +39,16 @@ class EliaClient:
         results: list[dict[str, Any]] = body["results"]
         return results
 
+    def export(self, dataset: str, *, where: str | None = None) -> list[dict[str, Any]]:
+        """All records matching `where`, ordered by time, without the 100-row page limit."""
+        params: dict[str, Any] = {"order_by": "datetime"}
+        if where:
+            params["where"] = where
+        body = get_json(self._client, f"{self._base_url}/{dataset}/exports/json", params)
+        if not isinstance(body, list):
+            raise SourceUnavailableError(f"unexpected Elia export for {dataset}")
+        return body
+
     def latest(self, dataset: str, field: str) -> datetime | None:
         """Start of the latest interval where `field` is not null."""
         rows = self.records(

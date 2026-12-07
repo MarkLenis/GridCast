@@ -13,10 +13,12 @@ from datetime import UTC, datetime
 import httpx
 
 from gridcast import __version__
+from gridcast.data import cli as data_cli
 from gridcast.probe import run_probe
 from gridcast.settings import get_settings
 from gridcast.sources.elia import EliaClient
 from gridcast.sources.open_meteo import OpenMeteoClient
+from gridcast.storage import cli as storage_cli
 
 
 def _probe(_: argparse.Namespace) -> int:
@@ -40,6 +42,8 @@ def build_parser() -> argparse.ArgumentParser:
     commands.add_parser(
         "probe", help="check that data sources are reachable and fresh"
     ).set_defaults(handler=_probe)
+    storage_cli.register(commands)
+    data_cli.register(commands)
     return parser
 
 

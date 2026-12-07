@@ -1,0 +1,65 @@
+name: watchdog
+
+# After the midday run: is tomorrow's forecast there, is the data fresh, did every
+# step of today's cycle succeed? If not, open an issue (or comment on the open one).
+on:
+  schedule:
+    - cron: "0 12 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+  issues: write
+
+env:
+  GRIDCAST_DATABASE_URL: ${{ secrets.GRIDCAST_DATABASE_URL }}
+  AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+  AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+  AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+  AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+  POSTGRES_SERVER: ${{ vars.POSTGRES_SERVER }}
+
+jobs:
+  check:
+    if: vars.DAILY_ENABLED == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/gridcast-env
+      - name: Check
+        id: check
+        run: |
+          set +e
+          uv run gridcast watchdog > checks.jsonl 2> errors.txt
+          code=$?
+          cat checks.jsonl errors.txt
+          echo "failed=$([ $code -ne 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - name: Open or update issue
+        if: steps.check.outputs.failed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          {
+            echo "Watchdog run: $RUN_URL"
+            echo
+            echo '```'
+            cat checks.jsonl errors.txt
+            echo '```'
+          } > body.md
+          gh label create watchdog --color B60205 --force >/dev/null
+          number=$(gh issue list --label watchdog --state open --limit 1 --json number --jq '.[0].number')
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body-file body.md
+          else
+            gh issue create --label watchdog --title "Daily cycle incomplete on $(date -u +%F)" --body-file body.md
+          fi
+          exit 1
+      - name: Close firewall
+        if: ${{ always() && env.POSTGRES_SERVER != '' }}
+        run: >
+          az postgres flexible-server firewall-rule delete --yes
+          --resource-group "$AZURE_RESOURCE_GROUP" --name "$POSTGRES_SERVER"
+          --rule-name "gh-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"

@@ -5,9 +5,16 @@ description = "Day-ahead load forecast for the Belgian grid"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "alembic>=1.20",
+    "azure-identity>=1.27",
+    "azure-storage-blob>=12.31",
     "httpx>=0.28",
+    "pandas>=3.1",
+    "pandera>=0.36",
+    "psycopg[binary]>=3.3",
     "pydantic>=2.10",
     "pydantic-settings>=2.7",
+    "sqlalchemy>=2.1",
 ]
 
 [project.scripts]
@@ -16,6 +23,7 @@ gridcast = "gridcast.cli:main"
 [dependency-groups]
 dev = [
     "mypy>=1.15",
+    "pandas-stubs>=3.1",
     "pytest>=8.3",
     "pytest-cov>=6.0",
     "ruff>=0.9",
