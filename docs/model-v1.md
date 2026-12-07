@@ -48,7 +48,8 @@ Thresholds live in `settings.py` (`GRIDCAST_GATE_*`) and are starting values.
 
 ## Backtest
 
-Rolling origin over 8 weeks: retrain before each week, forecast its days one by one.
+Rolling origin over 8 weeks: retrain before each week on the load known at its first run,
+forecast its days one by one. Step-by-step run with charts: `notebooks/model_v1.ipynb`.
 ods001 downloaded 2026-12-07; MAE in MW, skill = 1 - MAE / MAE of the benchmark.
 
 Last 8 weeks (2026-10-12 to 2026-12-06):
