@@ -4,6 +4,7 @@ import argparse
 import json
 import re
 import shlex
+import shutil
 from collections.abc import Iterator
 from datetime import date
 from pathlib import Path
@@ -79,9 +80,24 @@ def fast_training(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 def run_pipeline(history: Path, root: Path, features: str = "v1") -> RecordingTracker:
     tracker = RecordingTracker()
     assert steps.backtest(history, root / "backtest", features, tracker) == 0
-    assert steps.gate(root / "backtest", None, root / "evaluation", tracker) == 0
+    assert steps.gate(root / "backtest", history, None, root / "evaluation", tracker) == 0
     assert steps.train(history, root / "evaluation", root / "model", tracker) == 0
     return tracker
+
+
+def gate_against(
+    history: Path, root: Path, champion: Path, features: str
+) -> tuple[RecordingTracker, dict[str, Any]]:
+    tracker = RecordingTracker()
+    assert steps.backtest(history, root / "backtest", features, tracker) == 0
+    assert steps.gate(root / "backtest", history, champion, root / "evaluation", tracker) == 0
+    decision = json.loads((root / "evaluation" / commands.GATE_FILE).read_text())
+    return tracker, decision
+
+
+def check(decision: dict[str, Any], name: str) -> dict[str, Any]:
+    found: dict[str, Any] = next(c for c in decision["checks"] if c["name"] == name)
+    return found
 
 
 def test_pipeline_trains_and_keeps_evidence(history_file: Path, tmp_path: Path) -> None:
@@ -90,6 +106,7 @@ def test_pipeline_trains_and_keeps_evidence(history_file: Path, tmp_path: Path) 
     assert tracker.logged["metrics"]["all/mae_model"] > 0
     assert tracker.logged["metrics"]["gate_passed"] == 1.0
     assert tracker.logged["tags"]["gate"] == "passed"
+    assert tracker.logged["tags"]["gate_kind"] == "first"
     assert tracker.logged["tags"]["trained"] == "yes"
     assert tracker.logged["params"]["model.feature_set"] == "v1"
     model = tmp_path / "model"
@@ -99,6 +116,7 @@ def test_pipeline_trains_and_keeps_evidence(history_file: Path, tmp_path: Path) 
 
     tags = registry.model_tags(tmp_path / "evaluation", model, {"commit": "abc"})
     assert tags["stage"] == "challenger"
+    assert (tags["gate_kind"], tags["shadow"]) == ("first", "none")
     assert tags["features"] == "v1"
     assert tags["trained_through"] == "2026-01-28"
     assert tags["commit"] == "abc"
@@ -106,36 +124,56 @@ def test_pipeline_trains_and_keeps_evidence(history_file: Path, tmp_path: Path) 
 
     text = registry.summary(tmp_path / "evaluation")
     assert text.startswith("### Gate passed")
+    assert "first against `nothing`" in text
     assert "| beats_naive | yes |" in text
 
 
-def test_rejected_candidate_is_not_trained(history_file: Path, tmp_path: Path) -> None:
-    champion_root, control_root = tmp_path / "champion", tmp_path / "control"
-    run_pipeline(history_file, champion_root)
-    tracker = RecordingTracker()
-    assert steps.backtest(history_file, control_root / "backtest", "no-weekday", tracker) == 0
-    champion = champion_root / "model"
-    assert (
-        steps.gate(control_root / "backtest", champion, control_root / "evaluation", tracker) == 0
+def test_new_version_is_judged_on_the_same_days(history_file: Path, tmp_path: Path) -> None:
+    run_pipeline(history_file, tmp_path / "champion")
+    control = tmp_path / "control"
+    tracker, decision = gate_against(
+        history_file, control, tmp_path / "champion" / "model", "no-weekday"
     )
-    assert (
-        steps.train(history_file, control_root / "evaluation", control_root / "model", tracker) == 0
-    )
+    assert steps.train(history_file, control / "evaluation", control / "model", tracker) == 0
 
+    assert (decision["kind"], decision["shadow"]) == ("new_version", "required")
+    assert decision["champion_features"] == "v1"
+    assert decision["passed"] is False
+    assert "on 7 days" in check(decision, "not_worse_than_champion")["detail"]
+    assert not check(decision, "not_worse_than_champion")["ok"]
     assert tracker.logged["metrics"]["gate_passed"] == 0.0
-    assert tracker.logged["metrics"]["gate/not_worse_than_champion"] == 0.0
-    assert tracker.logged["tags"]["champion"] == "yes"
+    assert tracker.logged["tags"]["champion"] == "v1"
     assert tracker.logged["tags"]["trained"] == "no"
-    assert not steps.gate_passed(control_root / "evaluation")
-    assert [p.name for p in (control_root / "model").iterdir()] == [steps.SKIPPED_FILE]
-    assert registry.summary(control_root / "evaluation").startswith("### Gate rejected")
+    assert not steps.gate_passed(control / "evaluation")
+    assert [p.name for p in (control / "model").iterdir()] == [steps.SKIPPED_FILE]
+    assert registry.summary(control / "evaluation").startswith("### Gate rejected")
 
 
-def test_champion_without_evidence_is_an_error(history_file: Path, tmp_path: Path) -> None:
-    tracker = RecordingTracker()
-    steps.backtest(history_file, tmp_path / "backtest", "v1", tracker)
+def test_refresh_uses_champion_evidence(
+    history_file: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_pipeline(history_file, tmp_path / "champion")
+    champion = tmp_path / "champion" / "model"
+
+    _, few = gate_against(history_file, tmp_path / "few", champion, "v1")
+    assert (few["kind"], few["shadow"], few["mae_tolerance"]) == ("refresh", "none", 0.05)
+    assert "absolute checks only" in check(few, "not_worse_than_champion")["detail"]
+    assert few["passed"] is True
+
+    monkeypatch.setenv("GRIDCAST_GATE_REFRESH_MIN_DAYS", "7")
+    get_settings.cache_clear()
+    _, compared = gate_against(history_file, tmp_path / "compared", champion, "v1")
+    assert "on 7 days" in check(compared, "not_worse_than_champion")["detail"]
+    assert compared["passed"] is True
+    assert not (tmp_path / "compared" / "evaluation" / steps.CHAMPION_RERUN_DIR).exists()
+
+
+def test_refresh_needs_champion_evidence(history_file: Path, tmp_path: Path) -> None:
+    run_pipeline(history_file, tmp_path / "champion")
+    champion = tmp_path / "champion" / "model"
+    shutil.rmtree(champion / steps.EVIDENCE_DIR)
     with pytest.raises(FileNotFoundError, match="no backtest evidence"):
-        steps.gate(tmp_path / "backtest", tmp_path / "empty", tmp_path / "evaluation", tracker)
+        gate_against(history_file, tmp_path / "candidate", champion, "v1")
 
 
 def test_pipeline_commands_through_cli(
@@ -147,7 +185,15 @@ def test_pipeline_commands_through_cli(
     assert re.fullmatch(r"20260128-[0-9a-f]{8}", info["version"])
     for argv in (
         ["backtest", "--history", str(snap), "--out", str(tmp_path / "b")],
-        ["gate", "--candidate", str(tmp_path / "b"), "--out", str(tmp_path / "e")],
+        [
+            "gate",
+            "--candidate",
+            str(tmp_path / "b"),
+            "--history",
+            str(snap),
+            "--out",
+            str(tmp_path / "e"),
+        ],
         ["train", "--history", str(snap), "--evaluation", str(tmp_path / "e")],
     ):
         extra = ["--out", str(tmp_path / "m")] if argv[0] == "train" else []
@@ -326,16 +372,20 @@ def test_metric_name() -> None:
 
 
 def test_snapshot_is_readable_and_versioned_by_content(history_file: Path, tmp_path: Path) -> None:
-    first = snapshot.snapshot_file(history_file, tmp_path / "a.parquet")
-    second = snapshot.snapshot_file(first.path, tmp_path / "b.parquet")
-    assert first.version == second.version
+    first = snapshot.write_snapshot(snapshot.from_export(history_file), tmp_path / "a.parquet")
+    written = pd.read_parquet(first.path)
+    assert list(written.columns) == snapshot.COLUMNS  # database layout
     assert first.last_day == date(2026, 1, 28)
-    pd.testing.assert_frame_equal(read_history(first.path), read_history(history_file))
+    pd.testing.assert_frame_equal(
+        read_history(first.path), read_history(history_file), check_index_type=False
+    )
 
-    changed = synthetic_raw(date(2025, 9, 1), 150, seed=1)
-    changed.to_parquet(tmp_path / "changed.parquet")
-    other = snapshot.snapshot_file(tmp_path / "changed.parquet", tmp_path / "c.parquet")
-    assert other.version != first.version
+    again = snapshot.write_snapshot(snapshot.from_export(first.path), tmp_path / "b.parquet")
+    assert again.version == first.version
+
+    synthetic_raw(date(2025, 9, 1), 150, seed=1).to_parquet(tmp_path / "changed.parquet")
+    changed = snapshot.from_export(tmp_path / "changed.parquet")
+    assert snapshot.write_snapshot(changed, tmp_path / "c.parquet").version != first.version
 
 
 def test_snapshot_from_database(

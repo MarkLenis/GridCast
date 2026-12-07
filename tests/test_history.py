@@ -5,6 +5,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from gridcast.data.frames import FIELDS
 from gridcast.domain.metrics import ELIA_DAY_AHEAD, ELIA_WEEK_AHEAD
 from gridcast.errors import InsufficientDataError
 from gridcast.modeling.history import (
@@ -38,8 +39,15 @@ def test_prepare_history_sorts_dedupes_and_renames() -> None:
 
 
 def test_prepare_history_requires_columns() -> None:
-    with pytest.raises(InsufficientDataError, match="weekaheadforecast"):
+    with pytest.raises(InsufficientDataError, match="week_ahead_p50"):
         prepare_history(synthetic_raw(FIRST, 1).drop(columns="weekaheadforecast"))
+
+
+def test_database_layout_reads_like_ods001() -> None:
+    raw = synthetic_raw(FIRST, 2)
+    database = raw.rename(columns=FIELDS)  # interval_start, load_mw, day_ahead_p50, ...
+    assert "interval_start" in database.columns
+    pd.testing.assert_frame_equal(prepare_history(database), prepare_history(raw))
 
 
 @pytest.mark.parametrize("separator", [",", ";"])

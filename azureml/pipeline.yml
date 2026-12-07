@@ -36,6 +36,7 @@ jobs:
     component: ./components/gate.yml
     inputs:
       candidate: ${{parent.jobs.backtest.outputs.backtest}}
+      history: ${{parent.inputs.history}}
     outputs:
       evaluation: ${{parent.outputs.evaluation}}
 

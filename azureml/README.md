@@ -6,7 +6,7 @@ Every step runs a `gridcast` command in the training image, so the same run work
 | Step | Command | Output |
 |---|---|---|
 | `backtest` | `gridcast pipeline backtest` | 8-week rolling-origin backtest; MAE, skill and coverage per slice logged to MLflow |
-| `gate` | `gridcast pipeline gate` | `gate.json`: promotion rules, against the reference model's backtest when there is one |
+| `gate` | `gridcast pipeline gate` | `gate.json`: promotion rules and the comparison with the reference model (below) |
 | `train` | `gridcast pipeline train` | Final model on all history with its backtest evidence in `backtest/`; skipped if the gate rejected |
 
 A rejected candidate is a normal outcome: the pipeline stays green, the workflow
@@ -16,16 +16,32 @@ reads `gate.json` and registers nothing.
 
 | Asset | Name | Version |
 |---|---|---|
-| Data | `gridcast-history` (`uri_file`, ods001 columns) | `<last complete day>-<content hash>`, so the same data is never registered twice |
+| Data | `gridcast-history` (`uri_file`, `grid_load` columns: `interval_start`, `load_mw`, Elia forecasts) | `<last complete day>-<content hash>`, so the same data is never registered twice |
 | Environment | `gridcast-train`: the package image plus `azureml-mlflow` ([Dockerfile](Dockerfile)) | first 12 characters of the commit |
 | Model | `gridcast` (`custom_model`), registered from the job output | auto-incremented |
 
-Model tags: `stage=challenger`, `data`, `commit`, `job`, `compared_with`, `features`,
+Model tags: `stage=challenger`, `gate_kind`, `shadow`, `data`, `commit`, `job`, `compared_with`, `features`,
 `trained_through`, `history_sha256`, backtest `mae`, `skill_naive`, `skill_elia_week_ahead`, `coverage`.
 
-The candidate is compared with the newest `stage=champion` version, or the newest version
-while nothing has been promoted. The comparison uses the backtest stored inside that model;
-promotion after the shadow period will switch it to the champion's live forecasts.
+## What the candidate is compared with
+
+The reference model is the newest `stage=champion` version, or the newest version while
+nothing has been promoted. A backtest judges a training recipe (feature set and settings),
+not frozen weights, so the gate picks the comparison by what changed:
+
+| Kind | When | Compared with | MAE tolerance | Shadow before promotion |
+|---|---|---|---|---|
+| `first` | no reference model | absolute checks only | | none |
+| `new_version` | other feature set (v1 -> v2) | reference feature set backtested on the same weeks and data | `GRIDCAST_GATE_MAE_TOLERANCE`, 1 % | required |
+| `refresh` | same feature set, newer data | reference model's own admitted backtest, on common days | `GRIDCAST_GATE_REFRESH_MAE_TOLERANCE`, 5 % | none |
+
+A refresh with fewer than `GRIDCAST_GATE_REFRESH_MIN_DAYS` (28) common days passes on the
+absolute checks alone: rerunning the same recipe would only reproduce the candidate.
+`gate_kind` and `shadow` become model tags; the shadow rules themselves belong to promotion.
+
+The snapshot always has the database layout; `gridcast snapshot --source` converts a raw
+ods001 export with `data.frames.load_frame`, the function ingestion uses, and
+`modeling.history` reads both layouts through the same `FIELDS` map.
 
 ## The `train` workflow
 

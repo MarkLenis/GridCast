@@ -17,15 +17,15 @@ AZUREML_DIR = Path("azureml")
 
 def _snapshot(args: argparse.Namespace) -> int:
     if args.source is not None:
-        result = snapshot.snapshot_file(args.source, args.out)
+        frame = snapshot.from_export(args.source)
     else:
         engine = make_engine(get_settings())
         try:
             with engine.connect() as conn:
-                history = snapshot.history_from_database(conn)
+                frame = snapshot.from_database(conn)
         finally:
             engine.dispose()
-        result = snapshot.write_snapshot(history, args.out)
+    result = snapshot.write_snapshot(frame, args.out)
     print(json.dumps(asdict(result), default=str))
     return 0
 
@@ -35,7 +35,7 @@ def _backtest(args: argparse.Namespace) -> int:
 
 
 def _gate(args: argparse.Namespace) -> int:
-    return steps.gate(args.candidate, args.champion, args.out, open_tracker())
+    return steps.gate(args.candidate, args.history, args.champion, args.out, open_tracker())
 
 
 def _train(args: argparse.Namespace) -> int:
@@ -111,6 +111,7 @@ def register(commands: Any) -> None:
 
     step = actions.add_parser("gate", help="step 2: promotion gate against the champion")
     step.add_argument("--candidate", type=Path, required=True, help="backtest output")
+    step.add_argument("--history", type=Path, required=True, help="same history as the backtest")
     step.add_argument("--champion", type=Path, help="registered champion model folder")
     step.add_argument("--out", type=Path, required=True)
     step.set_defaults(handler=_gate)

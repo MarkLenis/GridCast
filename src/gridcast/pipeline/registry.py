@@ -99,10 +99,13 @@ def _read_json(path: Path) -> dict[str, Any]:
 def model_tags(evaluation: Path, model: Path, extra: Mapping[str, str]) -> dict[str, str]:
     """Registry tags: stage, lineage (data, commit, job), training window and backtest scores."""
     scores = _read_json(evaluation / SCORES_FILE)
+    decision = _read_json(evaluation / GATE_FILE)
     overall = scores["slices"]["all"]
     metadata = _read_json(model / METADATA_FILE)
     tags = {
         STAGE_TAG: CHALLENGER,
+        "gate_kind": str(decision["kind"]),
+        "shadow": str(decision["shadow"]),
         "features": str(scores["feature_set"]),
         "backtest_end": str(scores["end"]),
         "backtest_weeks": str(scores["weeks"]),
@@ -125,7 +128,9 @@ def summary(evaluation: Path) -> str:
     lines = [
         f"### Gate {verdict}",
         "",
-        f"Features `{scores['feature_set']}`, {scores['weeks']} weeks to {scores['end']}.",
+        f"Features `{scores['feature_set']}`, {scores['weeks']} weeks to {scores['end']}; "
+        f"{decision['kind']} against `{decision['champion_features'] or 'nothing'}`, "
+        f"MAE tolerance {decision['mae_tolerance']:.0%}, shadow {decision['shadow']}.",
         "",
         "| Check | OK | Detail |",
         "|---|---|---|",
