@@ -40,8 +40,6 @@ env:
   AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
   AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
   AZURE_ML_WORKSPACE: ${{ vars.AZURE_ML_WORKSPACE || 'mlw-gridcast' }}
-  # The firewall is opened only when the snapshot is read from the database.
-  POSTGRES_SERVER: ${{ (inputs.source || 'database') == 'database' && vars.POSTGRES_SERVER || '' }}
   ELIA_EXPORT: https://opendata.elia.be/api/explore/v2.1/catalog/datasets/ods001/exports/parquet
   # Azure ML asset names (azureml/README.md).
   DATA_NAME: gridcast-history
@@ -76,13 +74,6 @@ jobs:
           echo "version=$(jq -r .version .data/snapshot.json)" >> "$GITHUB_OUTPUT"
           echo "last_day=$(jq -r .last_day .data/snapshot.json)" >> "$GITHUB_OUTPUT"
           echo "sha256=$(jq -r .sha256 .data/snapshot.json)" >> "$GITHUB_OUTPUT"
-
-      - name: Close firewall
-        if: ${{ always() && env.POSTGRES_SERVER != '' }}
-        run: >
-          az postgres flexible-server firewall-rule delete --yes
-          --resource-group "$AZURE_RESOURCE_GROUP" --name "$POSTGRES_SERVER"
-          --rule-name "gh-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 
       - name: Azure ML CLI
         if: env.AZURE_CLIENT_ID != ''

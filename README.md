@@ -88,16 +88,15 @@ Raw responses go to `GRIDCAST_RAW_STORE_URL` (Blob Storage in Azure) before vali
 a slice that fails the pandera checks stays there and never reaches PostgreSQL.
 
 Workflows: `daily` runs at 06:15 UTC (full cycle), 10:30 UTC (after Elia's ods001
-batch) and 23:30 Brussels (ingest only, before ods002 drops the day); `watchdog` runs
-at 12:00 UTC and opens an issue on failure. Both start on schedule once the repository
+batch) and twice between 22:55 and 23:10 Brussels (ingest only, before ods002 drops
+the day); `watchdog` runs at 12:00 UTC and opens an issue on failure. Both start on schedule once the repository
 variable `DAILY_ENABLED=true` is set and need:
 
 | Kind | Name | Purpose |
 |---|---|---|
 | secret | `GRIDCAST_DATABASE_URL` | `postgresql+psycopg://user:pass@host/db?sslmode=require` |
 | variable | `GRIDCAST_RAW_STORE_URL` | Blob container URL; without it raw files are kept as run artifacts |
-| variables | `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` | OIDC sign-in (Blob access, firewall) |
-| variables | `AZURE_RESOURCE_GROUP`, `POSTGRES_SERVER` | optional: open the PostgreSQL firewall for the runner during the job |
+| variables | `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` | OIDC sign-in (Blob access) |
 
 ## API
 

@@ -1,7 +1,7 @@
 name: gridcast-env
 description: >
-  Install gridcast, sign in to Azure over OIDC when configured, and open the
-  PostgreSQL firewall for this runner. Close it with the `close-firewall` step.
+  Install gridcast and sign in to Azure over OIDC when configured. PostgreSQL
+  admits GitHub-hosted runners through its Azure-services firewall rule.
 runs:
   using: composite
   steps:
@@ -16,11 +16,3 @@ runs:
         client-id: ${{ env.AZURE_CLIENT_ID }}
         tenant-id: ${{ env.AZURE_TENANT_ID }}
         subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
-    - if: env.POSTGRES_SERVER != ''
-      shell: bash
-      run: |
-        ip=$(curl -fsS https://api.ipify.org)
-        az postgres flexible-server firewall-rule create \
-          --resource-group "$AZURE_RESOURCE_GROUP" --name "$POSTGRES_SERVER" \
-          --rule-name "gh-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
-          --start-ip-address "$ip" --end-ip-address "$ip" --output none

@@ -83,7 +83,9 @@ Pull request jobs cannot sign in.
 
 The database password goes into a GitHub secret for the workflows that need it.
 The PostgreSQL firewall admits all Azure IP ranges, GitHub-hosted runners
-included, plus `GRIDCAST_CLIENT_IP`.
+included, plus `GRIDCAST_CLIENT_IP`. Workflows add no rules of their own. This is a
+deliberate simplification: access rests on the password and TLS. Closing the server
+to Azure ranges would need a VNet or fixed egress for Azure ML and AKS.
 
 ## Kubernetes stage
 

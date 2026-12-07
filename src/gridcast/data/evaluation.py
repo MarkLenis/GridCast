@@ -2,6 +2,11 @@
 
 Series: our stored forecasts (naive, models) plus Elia's day-ahead and week-ahead
 forecasts as benchmarks. A day is scored once all its intervals are measured.
+
+Each score is computed once and kept: later corrections to the measured load do
+not rescore a day, so a series' history is not shifted by data revisions. In the
+daily schedule a day completes with Elia's ods001 batch, so scores use its values.
+Every score stores which state of the load it used (`load_updated_at`).
 """
 
 from dataclasses import asdict, dataclass
@@ -68,6 +73,7 @@ def score_day(conn: Connection, day: date) -> list[dict[str, Any]]:
     if actuals is None:
         return []
     actual = actuals["load_mw"].to_numpy()
+    load_version = {"load_updated_at": repository.load_updated_at(conn, *local_day_bounds(day))}
     rows = []
 
     forecasts = repository.read_forecasts(conn, day)
@@ -77,7 +83,13 @@ def score_day(conn: Connection, day: date) -> list[dict[str, Any]]:
             continue
         result = score(actual, *(series[c].to_numpy() for c in ("p50", "p10", "p90")))
         rows.append(
-            {"target_day": day, "source": source, "model_version": version, **asdict(result)}
+            {
+                "target_day": day,
+                "source": source,
+                "model_version": version,
+                **asdict(result),
+                **load_version,
+            }
         )
 
     for version, (low, mid, high) in ELIA_BENCHMARKS.items():
@@ -89,6 +101,7 @@ def score_day(conn: Connection, day: date) -> list[dict[str, Any]]:
                     "source": ELIA_SOURCE,
                     "model_version": version,
                     **asdict(result),
+                    **load_version,
                 }
             )
     for version, column in ELIA_POINT_BENCHMARKS.items():
@@ -100,6 +113,7 @@ def score_day(conn: Connection, day: date) -> list[dict[str, Any]]:
                     "source": ELIA_SOURCE,
                     "model_version": version,
                     **asdict(result),
+                    **load_version,
                 }
             )
     return rows
