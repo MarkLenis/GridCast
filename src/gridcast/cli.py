@@ -14,6 +14,7 @@ import httpx
 
 from gridcast import __version__
 from gridcast.data import cli as data_cli
+from gridcast.modeling import commands as modeling_commands
 from gridcast.probe import run_probe
 from gridcast.settings import get_settings
 from gridcast.sources.elia import EliaClient
@@ -42,6 +43,7 @@ def build_parser() -> argparse.ArgumentParser:
     commands.add_parser(
         "probe", help="check that data sources are reachable and fresh"
     ).set_defaults(handler=_probe)
+    modeling_commands.register(commands)
     storage_cli.register(commands)
     data_cli.register(commands)
     return parser

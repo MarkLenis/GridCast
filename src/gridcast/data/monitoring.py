@@ -7,6 +7,7 @@ from sqlalchemy import Connection
 
 from gridcast.data.baseline import NAIVE_SOURCE, NAIVE_VERSION
 from gridcast.domain.contract import ForecastRun, local_date
+from gridcast.domain.metrics import skill_score
 from gridcast.probe import Check
 from gridcast.settings import Settings
 from gridcast.storage import repository
@@ -43,7 +44,11 @@ def watchdog(settings: Settings, conn: Connection, now: datetime) -> list[Check]
 def _skill(scores: pd.DataFrame) -> pd.Series:
     """1 - MAE / MAE of the naive baseline on the same day."""
     naive = scores[scores["source"] == NAIVE_SOURCE].set_index("target_day")["mae"]
-    return 1 - scores["mae"] / scores["target_day"].map(naive)
+    reference = scores["target_day"].map(naive)
+    return pd.Series(
+        [skill_score(m, r) for m, r in zip(scores["mae"], reference, strict=True)],
+        index=scores.index,
+    )
 
 
 def daily_report(conn: Connection, now: datetime, days: int = 7) -> str:

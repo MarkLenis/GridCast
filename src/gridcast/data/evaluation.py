@@ -12,7 +12,8 @@ import numpy as np
 import pandas as pd
 from sqlalchemy import Connection
 
-from gridcast.domain.contract import day_intervals, local_date, local_day_bounds
+from gridcast.domain.contract import QUANTILES, day_intervals, local_date, local_day_bounds
+from gridcast.domain.metrics import coverage, mae, pinball
 from gridcast.storage import repository
 
 ELIA_SOURCE = "elia"
@@ -37,21 +38,19 @@ def score(
     p90: np.ndarray | None = None,
 ) -> Score:
     """MAE and RMSE of P50; mean pinball loss and P10-P90 coverage when a band exists."""
-    error = actual - p50
-    pinball = coverage = None
+    observed, median = pd.Series(actual), pd.Series(p50)
+    pinball_loss = band_coverage = None
     if p10 is not None and p90 is not None:
-        losses = [
-            np.maximum(q * (actual - pred), (q - 1) * (actual - pred)).mean()
-            for q, pred in ((0.1, p10), (0.5, p50), (0.9, p90))
-        ]
-        pinball = float(np.mean(losses))
-        coverage = float(((actual >= p10) & (actual <= p90)).mean())
+        low, high = pd.Series(p10), pd.Series(p90)
+        quantiles = zip(QUANTILES, (low, median, high), strict=True)
+        pinball_loss = float(np.mean([pinball(observed, pred, q) for q, pred in quantiles]))
+        band_coverage = coverage(observed, low, high)
     return Score(
         intervals=len(actual),
-        mae=float(np.abs(error).mean()),
-        rmse=float(np.sqrt((error**2).mean())),
-        pinball=pinball,
-        coverage=coverage,
+        mae=mae(observed, median),
+        rmse=float(np.sqrt(((observed - median) ** 2).mean())),
+        pinball=pinball_loss,
+        coverage=band_coverage,
     )
 
 

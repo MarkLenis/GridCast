@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 
 from gridcast.domain.contract import TIMEZONE, ForecastRun, QuantileForecast
-from gridcast.errors import MissingDataError
+from gridcast.errors import InsufficientDataError
 
 NAIVE_SOURCE = "naive"
 NAIVE_VERSION = "weekly-v1"
@@ -37,7 +37,7 @@ def naive_forecast(run: ForecastRun, load: pd.Series, band_days: int) -> list[Qu
     p50 = _lagged(history, targets, 7)
     p50 = np.where(np.isnan(p50), _lagged(history, targets, 14), p50)
     if missing := int(np.isnan(p50).sum()):
-        raise MissingDataError(
+        raise InsufficientDataError(
             f"{missing} intervals of {run.target_day} have no load one or two weeks earlier"
         )
 

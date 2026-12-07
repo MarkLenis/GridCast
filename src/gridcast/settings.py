@@ -2,6 +2,7 @@
 
 from datetime import date
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic import HttpUrl, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -59,6 +60,16 @@ class Settings(BaseSettings):
 
     # Watchdog: newest stored measurement may lag the data cutoff by at most this.
     watchdog_max_load_lag_minutes: int = 120
+
+    # Modeling: training window, backtest and promotion gate. Starting values,
+    # to be revisited after the first backtests.
+    history_path: Path = Path("data/ods001.parquet")
+    train_years: int = 10
+    backtest_weeks: int = 8
+    model_seed: int = 42
+    gate_mae_tolerance: float = 0.01
+    gate_coverage_min: float = 0.70
+    gate_coverage_max: float = 0.90
 
 
 @lru_cache

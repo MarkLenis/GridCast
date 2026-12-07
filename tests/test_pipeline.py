@@ -193,7 +193,7 @@ def test_failures_are_recorded_and_reported(
     cli_env: list[datetime], engine: Engine, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert run_cli("naive") == 1  # no history yet
-    assert "MissingDataError" in capsys.readouterr().err
+    assert "InsufficientDataError" in capsys.readouterr().err
     with engine.connect() as conn:
         last = repository.last_run(conn, "naive")
     assert last is not None

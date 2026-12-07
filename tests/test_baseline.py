@@ -6,7 +6,7 @@ import pytest
 
 from gridcast.data.baseline import naive_forecast, shift_local
 from gridcast.domain.contract import INTERVAL, ForecastRun, check_forecast
-from gridcast.errors import MissingDataError
+from gridcast.errors import InsufficientDataError
 
 
 def synthetic_load(start: datetime, end: datetime) -> pd.Series:
@@ -50,7 +50,7 @@ def test_falls_back_to_two_weeks_earlier() -> None:
 
 
 def test_missing_history_is_named() -> None:
-    with pytest.raises(MissingDataError, match="96 intervals"):
+    with pytest.raises(InsufficientDataError, match="96 intervals"):
         naive_forecast(RUN, LOAD[LOAD.index < RUN.data_cutoff - timedelta(days=30)], 28)
 
 
