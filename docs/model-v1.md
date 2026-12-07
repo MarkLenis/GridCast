@@ -1,7 +1,9 @@
 # Model v1
 
 Day-ahead P10/P50/P90 under the [forecast contract](../README.md#forecast-contract):
-issued 09:00 Brussels, load known up to the end of D-2 for target day D.
+issued 09:00 Brussels on D-1 for target day D. At that time ods001 still ends on the
+morning of D-2 and the rest of D-2 comes from ods002 read late in the evening, so the
+model uses D-2 only before 22:00 local and older days in full.
 
 ## Features
 
@@ -10,7 +12,7 @@ Built by `gridcast.domain.features.build_features`, the only feature code.
 | Group | Features |
 |---|---|
 | Calendar | local 15-min slot, weekday, day of year, public holiday, bridge day, Christmas school holidays |
-| Load | same slot on D-2 and D-7, mean of the same slot on D-7/14/21/28, daily mean of D-2 and D-7 |
+| Load | same slot on D-2 (before 22:00) and D-7, mean of the same slot on D-7/14/21/28, mean of D-2 before 22:00, daily mean of D-7 |
 
 Lags are taken by local day and slot, so DST days line up by wall-clock time.
 Christmas school holidays: two weeks from the Monday of the week of 25 December
@@ -53,27 +55,28 @@ Last 8 weeks (2026-10-12 to 2026-12-06):
 
 | Slice | MAE v1 | vs naive | vs Elia week-ahead | vs Elia day-ahead | P10-P90 coverage |
 |---|---|---|---|---|---|
-| all | 282 | +0.40 | +0.30 | +0.10 | 0.78 |
-| workday | 301 | +0.41 | +0.29 | +0.10 | 0.75 |
+| all | 289 | +0.39 | +0.29 | +0.08 | 0.76 |
+| workday | 310 | +0.39 | +0.26 | +0.08 | 0.73 |
 | weekend | 222 | +0.40 | +0.38 | +0.12 | 0.88 |
-| holiday | 378 | +0.38 | +0.11 | -0.14 | 0.56 |
-| peak 17-20h | 296 | +0.39 | +0.35 | +0.12 | 0.75 |
+| holiday | 385 | +0.37 | +0.09 | -0.16 | 0.58 |
+| peak 17-20h | 302 | +0.38 | +0.33 | +0.10 | 0.76 |
 
-Gate: v1 passes; the `no-weekday` control fails (skill vs naive -0.21, MAE 570).
+Gate: v1 passes; the `no-weekday` control fails (skill vs naive -0.19, MAE 562).
 
 Other 8-week windows, same code:
 
 | Window ending | MAE v1 | vs naive | vs Elia week-ahead | vs Elia day-ahead | Coverage |
 |---|---|---|---|---|---|
-| 2025-12-07 | 405 | +0.28 | -0.08 | -0.14 | 0.72 |
-| 2026-06-30 | 313 | +0.32 | +0.16 | +0.02 | 0.66 |
+| 2025-12-07 | 415 | +0.26 | -0.11 | -0.17 | 0.73 |
+| 2026-06-30 | 317 | +0.32 | +0.15 | +0.01 | 0.67 |
 
 Findings:
 
-- v1 always beats naive by about 30-40 %; against Elia it depends on the window.
-- The interval is too narrow outside the calibration period (coverage 0.66-0.78) and
+- v1 always beats naive by about 25-40 %; against Elia it depends on the window.
+- The interval is too narrow outside the calibration period (coverage 0.67-0.76) and
   on holidays; the summer window would fail the coverage rule.
-- More history helps: 4, 6, 8, 10 years gave MAE 331, 311, 299, 282 on the last window.
+- More history helps: going from 4 to 10 years of training cut MAE on the last window by about 15 %.
+- Dropping the last two hours of D-2 costs about 2 % MAE (282 to 289) and removes a train/serve gap.
 
 Reproduce:
 

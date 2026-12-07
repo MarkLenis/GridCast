@@ -3,22 +3,28 @@
 `build_features` is the only feature code: training, backtest, the daily run
 and the API all call it. Every row for target day D uses load observed before
 the data cutoff of D's run (local midnight of D-1), so the most recent load
-day is D-2. Lags are taken by local day and slot rather than by a fixed number
-of hours, so DST days line up with the same wall-clock time.
+day is D-2. D-2 itself is read by an evening run before ods001 refreshes, so
+its last hours may be missing at issue time: only D-2 before 22:00 local is
+used, in training and serving alike. Lags are taken by local day and slot
+rather than by a fixed number of hours, so DST days line up by wall-clock time.
 """
 
 from collections.abc import Sequence
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 
 import numpy as np
 import pandas as pd
 
 from gridcast.domain.calendar import is_bridge_day, is_christmas_break, is_holiday
-from gridcast.domain.contract import INTERVAL, TIMEZONE, ForecastRun, day_intervals
+from gridcast.domain.contract import INTERVAL, TIMEZONE, day_intervals
 
 SLOTS_PER_DAY = 96
 WEEKDAY_LAGS = (7, 14, 21, 28)
 FRESHEST_LAG = 2  # D-1 is the issue day and is not used
+FRESHEST_DAY_END = time(22, 0)  # D-2 is used only before this local time
+FRESHEST_DAY_SLOTS = (FRESHEST_DAY_END.hour * 60 + FRESHEST_DAY_END.minute) // (
+    INTERVAL.seconds // 60
+)
 
 CALENDAR_FEATURES = (
     "slot",
@@ -41,6 +47,12 @@ def slot_of(moments: pd.DatetimeIndex) -> np.ndarray:
     local = moments.tz_convert(TIMEZONE)
     minutes = local.hour * 60 + local.minute
     return np.asarray(minutes // (INTERVAL.seconds // 60), dtype=np.int64)
+
+
+def load_cutoff(target_day: date) -> datetime:
+    """UTC instant before which load is used for `target_day`: D-2 at 22:00 local."""
+    freshest = target_day - timedelta(days=FRESHEST_LAG)
+    return datetime.combine(freshest, FRESHEST_DAY_END, TIMEZONE).astimezone(UTC)
 
 
 def load_grid(load: pd.Series) -> pd.DataFrame:
@@ -66,11 +78,12 @@ def build_features(load: pd.Series, target_days: Sequence[date]) -> pd.DataFrame
     days = sorted(set(target_days))
     if not days:
         raise ValueError("no target days")
-    cutoff = ForecastRun(days[-1]).data_cutoff
+    cutoff = load_cutoff(days[-1])  # earlier than the run's contract cutoff
     known = load[pd.DatetimeIndex(load.index) < pd.Timestamp(cutoff)].dropna()
     grid = load_grid(known)
     cells = grid.stack()
     level = grid.mean(axis=1)
+    early_level = grid.iloc[:, :FRESHEST_DAY_SLOTS].mean(axis=1)
 
     starts = pd.DatetimeIndex(
         [t for day in days for t in day_intervals(day)], name="interval_start"
@@ -82,8 +95,8 @@ def build_features(load: pd.Series, target_days: Sequence[date]) -> pd.DataFrame
         keys = pd.MultiIndex.from_arrays([row_day - timedelta(days=days_back), slots])
         return cells.reindex(keys).to_numpy(dtype=float)
 
-    def day_level(days_back: int) -> np.ndarray:
-        return level.reindex(row_day - timedelta(days=days_back)).to_numpy(dtype=float)
+    def on_day(levels: pd.Series, days_back: int) -> np.ndarray:
+        return levels.reindex(row_day - timedelta(days=days_back)).to_numpy(dtype=float)
 
     weekly = pd.DataFrame({k: lag(k) for k in WEEKDAY_LAGS})
     calendar = pd.DataFrame(
@@ -101,11 +114,11 @@ def build_features(load: pd.Series, target_days: Sequence[date]) -> pd.DataFrame
         {
             "slot": slots,
             **{name: calendar[name].to_numpy() for name in calendar.columns},
-            "load_d2": lag(FRESHEST_LAG),
+            "load_d2": np.where(slots < FRESHEST_DAY_SLOTS, lag(FRESHEST_LAG), np.nan),
             "load_d7": lag(7),
             "load_weekday_mean": weekly.mean(axis=1).to_numpy(),
-            "level_d2": day_level(FRESHEST_LAG),
-            "level_d7": day_level(7),
+            "level_d2": on_day(early_level, FRESHEST_LAG),
+            "level_d7": on_day(level, 7),
         },
         index=starts,
     )

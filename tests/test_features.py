@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import numpy as np
 import pandas as pd
@@ -10,6 +10,7 @@ from gridcast.domain.features import (
     FEATURE_SETS,
     LOAD_FEATURES,
     build_features,
+    load_cutoff,
     naive_forecast,
     slot_of,
 )
@@ -54,7 +55,7 @@ def test_lags_use_same_local_slot() -> None:
     assert row["load_d7"] == code(TARGET - timedelta(7)) * 1000 + 37
     weekly = [code(TARGET - timedelta(k)) * 1000 + 37 for k in (7, 14, 21, 28)]
     assert row["load_weekday_mean"] == pytest.approx(np.mean(weekly))
-    assert row["level_d2"] == pytest.approx(code(TARGET - timedelta(2)) * 1000 + 47.5)
+    assert row["level_d2"] == pytest.approx(code(TARGET - timedelta(2)) * 1000 + 43.5)  # 0..87
 
 
 def test_calendar_columns() -> None:
@@ -65,13 +66,27 @@ def test_calendar_columns() -> None:
     assert christmas["day_of_year"] == 359
 
 
+def test_load_cutoff_is_before_contract_cutoff() -> None:
+    assert load_cutoff(TARGET) == datetime(2026, 12, 6, 21, tzinfo=UTC)  # 22:00 Brussels
+    assert load_cutoff(date(2026, 7, 2)) == datetime(2026, 6, 30, 20, tzinfo=UTC)
+    assert load_cutoff(TARGET) < ForecastRun(TARGET).data_cutoff
+
+
+def test_late_hours_of_freshest_day_are_not_used() -> None:
+    features = build_features(encoded_load(), [TARGET])
+    late = features["slot"] >= 88
+    assert features.loc[late, "load_d2"].isna().all()
+    assert features.loc[~late, "load_d2"].notna().all()
+    assert features.loc[late, "load_d7"].notna().all()
+
+
 def test_future_values_do_not_change_features() -> None:
-    """Corrupt everything from each run's cutoff onwards: that day's rows stay the same."""
+    """Corrupt everything from each day's load cutoff onwards: its rows stay the same."""
     load = encoded_load()
     week = [TARGET + timedelta(days=i) for i in range(7)]
     together = build_features(load, week)
     for day in week:
-        cutoff = pd.Timestamp(ForecastRun(day).data_cutoff)
+        cutoff = pd.Timestamp(load_cutoff(day))
         corrupted = load.where(load.index < cutoff, 1e9)
         alone = build_features(corrupted, [day])
         pd.testing.assert_frame_equal(alone, rows_of(together, day))
@@ -87,7 +102,7 @@ def test_issue_day_is_not_used() -> None:
 def test_lag_from_spring_dst_day_is_missing_for_skipped_hour() -> None:
     features = build_features(encoded_load(), [SPRING_DST + timedelta(days=2)])
     missing = features.loc[features["load_d2"].isna(), "slot"]
-    assert list(missing) == [8, 9, 10, 11]  # 02:00-03:00 local did not exist
+    assert list(missing) == [8, 9, 10, 11, *range(88, 96)]  # no 02:00-03:00 that day
 
 
 def test_autumn_dst_repeated_hour_is_averaged() -> None:
@@ -97,11 +112,14 @@ def test_autumn_dst_repeated_hour_is_averaged() -> None:
     assert features.iloc[8]["load_d2"] == code(AUTUMN_DST) * 1000 + 8 + 50
 
 
-def test_missing_history_gives_nan_lags() -> None:
+def test_short_history_gives_partial_or_missing_lags() -> None:
     features = build_features(encoded_load(first=TARGET - timedelta(days=10)), [TARGET])
-    assert features["load_d2"].notna().all()
-    assert features["load_weekday_mean"].notna().all()  # D-7 only
-    assert features["level_d7"].notna().all()
+    pd.testing.assert_series_equal(  # only D-7 of the four weekly lags exists
+        features["load_weekday_mean"], features["load_d7"], check_names=False
+    )
+    shorter = build_features(encoded_load(first=TARGET - timedelta(days=5)), [TARGET])
+    assert shorter[["load_d7", "load_weekday_mean", "level_d7"]].isna().all().all()
+    assert shorter["level_d2"].notna().all()
 
 
 def test_naive_is_week_ago_lag() -> None:
