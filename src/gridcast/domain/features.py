@@ -40,6 +40,7 @@ REFERENCE_DAYS = 4  # reference days averaged in ref_mean
 REFERENCE_SEARCH_DAYS = 84  # how far back ordinary and holiday references are sought
 REFERENCE_MIN_LAG = FRESHEST_LAG + 1  # whole days only: D-2 is partly unknown
 DECEMBER = 12
+DAYS_PER_YEAR = 365.25
 
 CALENDAR_FEATURES = (
     "slot",
@@ -51,12 +52,17 @@ CALENDAR_FEATURES = (
 )
 V1_LOAD_FEATURES = ("load_d2", "load_d7", "load_weekday_mean", "level_d2", "level_d7")
 REFERENCE_FEATURES = ("ref_d7", "ref_mean", "ref_level")
-LOAD_FEATURES = V1_LOAD_FEATURES + REFERENCE_FEATURES
+EXTRA_LOAD_FEATURES = ("load_d3", "trend_d2_d9")
+EXTRA_CALENDAR_FEATURES = ("doy_sin", "doy_cos")
+LOAD_FEATURES = V1_LOAD_FEATURES + REFERENCE_FEATURES + EXTRA_LOAD_FEATURES
 FEATURE_SETS: dict[str, tuple[str, ...]] = {
     "v1": CALENDAR_FEATURES + V1_LOAD_FEATURES,
     # Calendar-aware references in place of the plain weekly lags.
     "refs": (*CALENDAR_FEATURES, "load_d2", "level_d2", *REFERENCE_FEATURES),
-    "refs+lags": CALENDAR_FEATURES + LOAD_FEATURES,
+    "refs+lags": CALENDAR_FEATURES + V1_LOAD_FEATURES + REFERENCE_FEATURES,
+    "v1+d3": (*CALENDAR_FEATURES, *V1_LOAD_FEATURES, "load_d3"),
+    "v1+trend": (*CALENDAR_FEATURES, *V1_LOAD_FEATURES, "trend_d2_d9"),
+    "v1+doy": (*CALENDAR_FEATURES, *EXTRA_CALENDAR_FEATURES, *V1_LOAD_FEATURES),
     # Control model that must fail the gate: no weekday and no weekly lags.
     "no-weekday": ("slot", "day_of_year", "holiday", "bridge", "christmas", "load_d2", "level_d2"),
 }
@@ -186,13 +192,19 @@ def build_features(load: pd.Series, target_days: Sequence[date]) -> pd.DataFrame
             "load_weekday_mean": weekly.mean(axis=1).to_numpy(),
             "level_d2": on_day(early_level, FRESHEST_LAG),
             "level_d7": on_day(level, 7),
+            "load_d3": lag(FRESHEST_LAG + 1),
+            # same weekday, same hours: D-2 and D-9 before 22:00
+            "trend_d2_d9": on_day(early_level, FRESHEST_LAG)
+            - on_day(early_level, FRESHEST_LAG + 7),
             "ref_d7": references[0].to_numpy(),
             "ref_mean": references.mean(axis=1).to_numpy(),
             "ref_level": reference_level.mean(axis=1).to_numpy(),
         },
         index=starts,
     )
-    return features[list(CALENDAR_FEATURES + LOAD_FEATURES)]
+    angle = 2 * np.pi * features["day_of_year"].to_numpy() / DAYS_PER_YEAR
+    features["doy_sin"], features["doy_cos"] = np.sin(angle), np.cos(angle)
+    return features[list(CALENDAR_FEATURES + EXTRA_CALENDAR_FEATURES + LOAD_FEATURES)]
 
 
 def naive_forecast(features: pd.DataFrame) -> pd.Series:

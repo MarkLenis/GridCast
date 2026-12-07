@@ -44,7 +44,10 @@ def training_set(load: pd.Series, last_day: date, years: int) -> tuple[pd.DataFr
 
 
 def train(load: pd.Series, last_day: date, years: int, config: TrainConfig) -> QuantileModel:
-    """Fit on all but the last `calibration_days`, then calibrate the interval on them."""
+    """Fit on all but the last `calibration_days`, then calibrate the interval on them.
+
+    With `config.refit` the boosters are then fitted again on all days, keeping the margin.
+    """
     features, target = training_set(load, last_day, years)
     split = ForecastRun(last_day - timedelta(days=config.calibration_days - 1)).intervals[0]
     fitted = pd.DatetimeIndex(features.index) < pd.Timestamp(split)
@@ -52,6 +55,10 @@ def train(load: pd.Series, last_day: date, years: int, config: TrainConfig) -> Q
         raise InsufficientDataError(f"cannot split {config.calibration_days} calibration days")
     model = QuantileModel.fit(features[fitted], target[fitted], config)
     model.calibrate(features[~fitted], target[~fitted], COVERAGE_TARGET)
+    if config.refit:
+        margin = model.margin
+        model = QuantileModel.fit(features, target, config)
+        model.margin = margin
     model.metadata.update(
         trained_from=local_date(pd.DatetimeIndex(features.index).min()), trained_through=last_day
     )

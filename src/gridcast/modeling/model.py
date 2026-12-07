@@ -16,6 +16,8 @@ from gridcast.domain.metrics import QUANTILE_COLUMNS
 METADATA_FILE = "model.json"
 DAYS_PER_YEAR = 365.25
 CALIBRATIONS = ("constant", "scaled")
+TARGETS = ("load", "residual")
+RESIDUAL_BASE = "load_weekday_mean"  # with target "residual" the boosters learn load minus this
 MIN_WIDTH_MW = 1.0  # floor for the raw P10-P90 width in scaled calibration
 
 
@@ -30,6 +32,10 @@ class TrainConfig:
     calibration_days: int = 28
     # "constant" adds the same margin to every interval; "scaled" a multiple of its raw width.
     calibration: str = "constant"
+    # "load": the boosters predict load; "residual": load minus the weekday mean of the lags.
+    target: str = "load"
+    # Refit the boosters on all days, calibration days included, after the margin is set.
+    refit: bool = False
     # Sample weight halves every this many years back from the last fitted row; None: equal.
     recency_half_life_years: float | None = None
     seed: int = 42
@@ -37,6 +43,8 @@ class TrainConfig:
     def __post_init__(self) -> None:
         if self.calibration not in CALIBRATIONS:
             raise ValueError(f"calibration must be one of {CALIBRATIONS}")
+        if self.target not in TARGETS:
+            raise ValueError(f"target must be one of {TARGETS}")
         if self.recency_half_life_years is not None and self.recency_half_life_years <= 0:
             raise ValueError("recency_half_life_years must be positive")
 
@@ -82,8 +90,13 @@ class QuantileModel:
     @classmethod
     def fit(cls, features: pd.DataFrame, target: pd.Series, config: TrainConfig) -> Self:
         columns = list(FEATURE_SETS[config.feature_set])
+        label = target.to_numpy(dtype=float) - _base(features, config)
+        usable = np.isfinite(label)
+        features = features[usable]
         weight = config.weights(pd.DatetimeIndex(features.index))
-        data = lgb.Dataset(features[columns], label=target, weight=weight, free_raw_data=False)
+        data = lgb.Dataset(
+            features[columns], label=label[usable], weight=weight, free_raw_data=False
+        )
         boosters = {
             q: lgb.train(config.params(q), data, num_boost_round=config.num_boost_round)
             for q in QUANTILES
@@ -105,12 +118,10 @@ class QuantileModel:
         return np.ones(len(raw))
 
     def _raw(self, features: pd.DataFrame) -> np.ndarray:
-        return np.sort(
-            np.column_stack(
-                [np.asarray(self.boosters[q].predict(features[self.features])) for q in QUANTILES]
-            ),
-            axis=1,
+        predicted = np.column_stack(
+            [np.asarray(self.boosters[q].predict(features[self.features])) for q in QUANTILES]
         )
+        return np.asarray(np.sort(predicted, axis=1) + _base(features, self.config)[:, None])
 
     def predict(self, features: pd.DataFrame) -> pd.DataFrame:
         """P10, P50 and P90 per row; quantiles never cross."""
@@ -148,3 +159,10 @@ class QuantileModel:
             for q, column in QUANTILE_COLUMNS.items()
         }
         return cls(config, boosters, margin, document)
+
+
+def _base(features: pd.DataFrame, config: TrainConfig) -> np.ndarray:
+    """What the boosters' output is added to: 0, or the weekday mean for residual targets."""
+    if config.target == "residual":
+        return features[RESIDUAL_BASE].to_numpy(dtype=float)
+    return np.zeros(len(features))

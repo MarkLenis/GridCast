@@ -88,6 +88,7 @@ def _gate(args: argparse.Namespace) -> int:
         mae_tolerance=settings.gate_mae_tolerance,
         coverage_min=settings.gate_coverage_min,
         coverage_max=settings.gate_coverage_max,
+        min_common_days=settings.gate_min_common_days,
     )
     candidate = pd.read_parquet(args.candidate / RESULTS_FILE)
     champion = None

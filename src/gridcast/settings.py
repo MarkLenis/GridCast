@@ -72,6 +72,7 @@ class Settings(BaseSettings):
     gate_mae_tolerance: float = 0.01
     gate_coverage_min: float = 0.70
     gate_coverage_max: float = 0.90
+    gate_min_common_days: int = 28
 
 
 @lru_cache

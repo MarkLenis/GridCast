@@ -8,6 +8,7 @@ from gridcast.domain.calendar import is_bridge_day, is_christmas_break, is_holid
 from gridcast.domain.contract import ForecastRun, day_intervals
 from gridcast.domain.features import (
     CALENDAR_FEATURES,
+    EXTRA_CALENDAR_FEATURES,
     FEATURE_SETS,
     LOAD_FEATURES,
     V1_LOAD_FEATURES,
@@ -48,7 +49,9 @@ def test_one_row_per_interval(day: date, count: int) -> None:
     features = build_features(encoded_load(), [day])
     assert len(features) == count
     assert list(features.index) == list(day_intervals(day))
-    assert list(features.columns) == list(CALENDAR_FEATURES + LOAD_FEATURES)
+    assert list(features.columns) == list(
+        CALENDAR_FEATURES + EXTRA_CALENDAR_FEATURES + LOAD_FEATURES
+    )
 
 
 def test_lags_use_same_local_slot() -> None:
@@ -59,6 +62,8 @@ def test_lags_use_same_local_slot() -> None:
     weekly = [code(TARGET - timedelta(k)) * 1000 + 37 for k in (7, 14, 21, 28)]
     assert row["load_weekday_mean"] == pytest.approx(np.mean(weekly))
     assert row["level_d2"] == pytest.approx(code(TARGET - timedelta(2)) * 1000 + 43.5)  # 0..87
+    assert row["load_d3"] == code(TARGET - timedelta(3)) * 1000 + 37
+    assert row["trend_d2_d9"] == pytest.approx(7 * 1000)  # D-2 minus D-9, both before 22:00
 
 
 def test_calendar_columns() -> None:
@@ -133,9 +138,18 @@ def test_naive_is_week_ago_lag() -> None:
 
 
 def test_feature_sets_are_known_columns() -> None:
-    known = set(CALENDAR_FEATURES + LOAD_FEATURES)
+    known = set(CALENDAR_FEATURES + EXTRA_CALENDAR_FEATURES + LOAD_FEATURES)
     assert all(set(columns) <= known for columns in FEATURE_SETS.values())
     assert "weekday" not in FEATURE_SETS["no-weekday"]
+
+
+def test_day_of_year_on_a_circle() -> None:
+    features = build_features(encoded_load(), [date(2026, 12, 31), date(2026, 1, 1)])
+    new_year = rows_of(features, date(2026, 1, 1)).iloc[0]
+    old_year = rows_of(features, date(2026, 12, 31)).iloc[0]
+    assert new_year["doy_sin"] ** 2 + new_year["doy_cos"] ** 2 == pytest.approx(1)
+    assert abs(new_year["doy_sin"] - old_year["doy_sin"]) < 0.03
+    assert abs(new_year["day_of_year"] - old_year["day_of_year"]) == 364
 
 
 def test_v1_keeps_its_features() -> None:

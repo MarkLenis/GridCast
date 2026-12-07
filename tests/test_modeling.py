@@ -174,6 +174,8 @@ def test_config_rejects_bad_values() -> None:
         TrainConfig(recency_half_life_years=0)
     with pytest.raises(ValueError, match="calibration"):
         TrainConfig(calibration="per-hour")
+    with pytest.raises(ValueError, match="target"):
+        TrainConfig(target="log")
 
 
 def test_recency_weights_change_the_model(
@@ -199,6 +201,31 @@ def test_scaled_calibration(history: pd.DataFrame, end: date, tmp_path: Path) ->
     pd.testing.assert_frame_equal(loaded.predict(features[held_out]), predicted)
 
 
+def test_residual_target(
+    model: QuantileModel, history: pd.DataFrame, end: date, tmp_path: Path
+) -> None:
+    residual = train(history[LOAD], end, 1, replace(CONFIG, target="residual"))
+    features = build_features(history[LOAD], [end])
+    predicted = residual.predict(features)
+    assert predicted.notna().all().all()
+    assert (predicted[P10] <= predicted[P50]).all()
+    assert (predicted[P50] <= predicted[P90]).all()
+    assert not np.allclose(predicted[P50], model.predict(features)[P50])
+    assert np.abs(predicted[P50] - features["load_weekday_mean"]).mean() < 2_000
+    residual.save(tmp_path)
+    pd.testing.assert_frame_equal(QuantileModel.load(tmp_path).predict(features), predicted)
+
+
+def test_refit_uses_calibration_days_too(
+    model: QuantileModel, history: pd.DataFrame, end: date
+) -> None:
+    refitted = train(history[LOAD], end, 1, replace(CONFIG, refit=True))
+    features, _ = training_set(history[LOAD], end, 1)
+    assert refitted.metadata["rows"] == len(features)
+    assert model.metadata["rows"] == len(features) - 14 * 96
+    assert refitted.margin == train(history[LOAD], end, 1, CONFIG).margin
+
+
 def test_backtest_beats_naive_and_passes_gate(results: pd.DataFrame) -> None:
     decision = evaluate_gate(results, GateRules(coverage_min=0.6, coverage_max=0.95))
     assert decision.passed, decision.checks
@@ -218,7 +245,7 @@ DAYS = [date(2026, 12, 7) + timedelta(days=i) for i in range(7)]
 
 
 def checks_of(results: pd.DataFrame, champion: pd.Series | None = None) -> dict[str, bool]:
-    decision = evaluate_gate(results, GateRules(), champion)
+    decision = evaluate_gate(results, GateRules(min_common_days=len(DAYS)), champion)
     return {c.name: c.ok for c in decision.checks}
 
 
@@ -264,6 +291,13 @@ def test_gate_compares_with_champion(champion_mae: float, ok: bool) -> None:
 def test_gate_needs_common_days_with_champion() -> None:
     champion = pd.Series(10.0, index=pd.Index([date(2020, 1, 1)]))
     assert checks_of(results_for(DAYS), champion)["not_worse_than_champion"] is False
+
+
+def test_gate_needs_enough_common_days_with_champion() -> None:
+    champion = pd.Series(1.0, index=pd.Index(DAYS[:2]))  # a better champion on two days only
+    check = evaluate_gate(results_for(DAYS), GateRules(), champion).checks[-1]
+    assert not check.ok
+    assert check.detail == "2 days in common with the champion, need 28"
 
 
 def test_gate_uses_daily_mae_of_champion_backtest() -> None:

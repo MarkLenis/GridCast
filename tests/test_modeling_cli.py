@@ -27,6 +27,7 @@ def fast_training(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setenv("GRIDCAST_TRAIN_YEARS", "1")
     monkeypatch.setenv("GRIDCAST_GATE_COVERAGE_MIN", "0.5")
     monkeypatch.setenv("GRIDCAST_GATE_COVERAGE_MAX", "0.99")
+    monkeypatch.setenv("GRIDCAST_GATE_MIN_COMMON_DAYS", "7")
 
     def light(settings: Settings, args: argparse.Namespace) -> TrainConfig:
         return TrainConfig(
