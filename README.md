@@ -15,12 +15,13 @@ Defined in [`src/gridcast/domain/contract.py`](src/gridcast/domain/contract.py).
 ## Model
 
 LightGBM per quantile on calendar and load-lag features, interval calibrated on held-out days.
-Features, gate rules and backtest results: [`docs/model-v1.md`](docs/model-v1.md).
+Champion feature set `v1`; candidate `v1.1` adds calendar-aware reference days.
+Features, gate rules, the year-long backtest and the improvement experiments: [`docs/model-v1.md`](docs/model-v1.md).
 Step-by-step training with data checks and charts: [`notebooks/model_v1.ipynb`](notebooks/model_v1.ipynb)
 (`uv sync --group notebook`).
 
 ```
-uv run gridcast backtest --history data/ods001.parquet --out models/backtest/v1
+uv run gridcast backtest --history data/ods001.parquet --workers 4 --out models/backtest/v1
 uv run gridcast gate --candidate models/backtest/v1 [--champion models/backtest/champion]
 uv run gridcast train --history data/ods001.parquet --out models/candidate
 ```

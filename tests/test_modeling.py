@@ -132,6 +132,73 @@ def test_backtest_trains_only_on_load_known_at_first_run(
     assert latest < pd.Timestamp(load_cutoff(last_day + timedelta(days=2)))
 
 
+def test_backtest_retrains_every_few_weeks(
+    history: pd.DataFrame, end: date, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[date] = []
+
+    def spy(load: pd.Series, last_day: date, years: int, config: TrainConfig) -> QuantileModel:
+        seen.append(last_day)
+        return train(load, last_day, years, config)
+
+    monkeypatch.setattr(training, "train", spy)
+    results = backtest(history, end=end, weeks=3, years=1, config=CONFIG, retrain_every=2)
+    first = end - timedelta(days=20)
+    assert seen == [first - timedelta(days=2), first + timedelta(days=12)]
+    assert len(results) == len([t for i in range(21) for t in day_intervals(first + timedelta(i))])
+
+
+def test_parallel_backtest_matches_serial(
+    history: pd.DataFrame, end: date, results: pd.DataFrame
+) -> None:
+    parallel = backtest(history, end=end, weeks=2, years=1, config=CONFIG, workers=2)
+    pd.testing.assert_frame_equal(parallel, results)
+
+
+def test_backtest_rejects_bad_schedule(history: pd.DataFrame, end: date) -> None:
+    with pytest.raises(ValueError, match="at least 1"):
+        backtest(history, end=end, weeks=1, years=1, config=CONFIG, retrain_every=0)
+
+
+def test_recency_weights() -> None:
+    last = pd.Timestamp("2026-01-01", tz="UTC")
+    index = pd.DatetimeIndex([last - pd.Timedelta(days=365.25 * k) for k in (2, 1, 0)])
+    weights = TrainConfig(recency_half_life_years=1).weights(index)
+    assert weights is not None
+    assert weights.tolist() == pytest.approx([0.25, 0.5, 1.0])
+    assert TrainConfig().weights(index) is None
+
+
+def test_config_rejects_non_positive_half_life() -> None:
+    with pytest.raises(ValueError, match="positive"):
+        TrainConfig(recency_half_life_years=0)
+
+
+def test_recency_weights_change_the_model(
+    model: QuantileModel, history: pd.DataFrame, end: date
+) -> None:
+    weighted = train(history[LOAD], end, 1, replace(CONFIG, recency_half_life_years=0.05))
+    features = build_features(history[LOAD], [end])
+    assert not np.allclose(weighted.predict(features)[P50], model.predict(features)[P50])
+
+
+def test_refit_uses_calibration_days_too(
+    model: QuantileModel, history: pd.DataFrame, end: date
+) -> None:
+    refitted = train(history[LOAD], end, 1, replace(CONFIG, refit=True))
+    features, _ = training_set(history[LOAD], end, 1)
+    assert refitted.metadata["rows"] == len(features)
+    assert model.metadata["rows"] == len(features) - 14 * 96
+    assert refitted.margin == train(history[LOAD], end, 1, CONFIG).margin
+
+
+def test_v1_1_trains_and_forecasts(history: pd.DataFrame, end: date) -> None:
+    model = train(history[LOAD], end, 1, replace(CONFIG, feature_set="v1.1"))
+    assert "ref_mean" in model.features
+    rows = forecast_day(model, history[LOAD], end + timedelta(days=2))
+    assert all(r.p10 <= r.p50 <= r.p90 for r in rows)
+
+
 def test_backtest_beats_naive_and_passes_gate(results: pd.DataFrame) -> None:
     decision = evaluate_gate(results, GateRules(coverage_min=0.6, coverage_max=0.95))
     assert decision.passed, decision.checks
@@ -151,7 +218,7 @@ DAYS = [date(2026, 12, 7) + timedelta(days=i) for i in range(7)]
 
 
 def checks_of(results: pd.DataFrame, champion: pd.Series | None = None) -> dict[str, bool]:
-    decision = evaluate_gate(results, GateRules(), champion)
+    decision = evaluate_gate(results, GateRules(min_common_days=len(DAYS)), champion)
     return {c.name: c.ok for c in decision.checks}
 
 
@@ -197,6 +264,13 @@ def test_gate_compares_with_champion(champion_mae: float, ok: bool) -> None:
 def test_gate_needs_common_days_with_champion() -> None:
     champion = pd.Series(10.0, index=pd.Index([date(2020, 1, 1)]))
     assert checks_of(results_for(DAYS), champion)["not_worse_than_champion"] is False
+
+
+def test_gate_needs_enough_common_days_with_champion() -> None:
+    champion = pd.Series(1.0, index=pd.Index(DAYS[:2]))  # a better champion on two days only
+    check = evaluate_gate(results_for(DAYS), GateRules(), champion).checks[-1]
+    assert not check.ok
+    assert check.detail == "2 days in common with the champion, need 28"
 
 
 def test_gate_uses_daily_mae_of_champion_backtest() -> None:

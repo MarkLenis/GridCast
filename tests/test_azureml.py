@@ -58,6 +58,7 @@ def fast_training(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
         "BACKTEST_WEEKS": "1",
         "GATE_COVERAGE_MIN": "0.5",
         "GATE_COVERAGE_MAX": "0.99",
+        "GATE_MIN_COMMON_DAYS": "7",
     }.items():
         monkeypatch.setenv(f"GRIDCAST_{name}", value)
     monkeypatch.delenv("MLFLOW_TRACKING_URI", raising=False)

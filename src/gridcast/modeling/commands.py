@@ -11,7 +11,7 @@ import pandas as pd
 
 from gridcast import __version__
 from gridcast.domain.features import FEATURE_SETS
-from gridcast.domain.metrics import MODEL, daily_mae, score_slices
+from gridcast.domain.metrics import MODEL, daily_mae, monthly_scores, score_slices
 from gridcast.modeling.gate import GateRules, evaluate_gate
 from gridcast.modeling.history import LOAD, file_digest, last_complete_day, read_history
 from gridcast.modeling.model import TrainConfig
@@ -36,10 +36,19 @@ def _backtest(args: argparse.Namespace) -> int:
     history = read_history(args.history or settings.history_path)
     end = args.end or last_complete_day(history[LOAD])
     weeks = args.weeks or settings.backtest_weeks
+    retrain_every = args.retrain_every or settings.backtest_retrain_weeks
+    config = _config(settings, args)
     results = backtest(
-        history, end=end, weeks=weeks, years=settings.train_years, config=_config(settings, args)
+        history,
+        end=end,
+        weeks=weeks,
+        years=settings.train_years,
+        config=config,
+        retrain_every=retrain_every,
+        workers=args.workers or settings.backtest_workers,
     )
     scores = score_slices(results)
+    monthly = monthly_scores(results)
     args.out.mkdir(parents=True, exist_ok=True)
     results.to_parquet(args.out / RESULTS_FILE)
     daily = daily_mae(results)
@@ -47,13 +56,17 @@ def _backtest(args: argparse.Namespace) -> int:
         args.out / SCORES_FILE,
         {
             "feature_set": args.features,
+            "config": asdict(config),
             "end": end,
             "weeks": weeks,
+            "retrain_every": retrain_every,
             "slices": scores.to_dict(orient="index"),
+            "monthly": monthly.to_dict(orient="index"),
             "daily": daily.set_axis(daily.index.map(str)).to_dict(orient="index"),
         },
     )
     print(scores.round(3).to_string())
+    print(monthly[[f"mae_{MODEL}", "skill_naive", f"coverage_{MODEL}"]].round(3).to_string())
     return 0
 
 
@@ -75,6 +88,7 @@ def _gate(args: argparse.Namespace) -> int:
         mae_tolerance=settings.gate_mae_tolerance,
         coverage_min=settings.gate_coverage_min,
         coverage_max=settings.gate_coverage_max,
+        min_common_days=settings.gate_min_common_days,
     )
     candidate = pd.read_parquet(args.candidate / RESULTS_FILE)
     champion = None
@@ -100,6 +114,8 @@ def register(commands: Any) -> None:
     parser.add_argument("--features", **features)
     parser.add_argument("--weeks", type=int, help="weeks to backtest")
     parser.add_argument("--end", type=date.fromisoformat, help="last target day")
+    parser.add_argument("--retrain-every", type=int, help="weeks between retrainings")
+    parser.add_argument("--workers", type=int, help="parallel training processes")
     parser.add_argument("--out", type=Path, default=Path("models/backtest"))
     parser.set_defaults(handler=_backtest)
 

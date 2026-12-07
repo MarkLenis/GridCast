@@ -3,7 +3,8 @@
 1. Sane output: every day complete, P10 <= P50 <= P90, values in a physical range.
 2. Beats naive: skill score against "same slot a week ago" above zero.
 3. Calibrated interval: P10-P90 coverage within a band around 80 %.
-4. Not worse than the champion: MAE on the same days at most `mae_tolerance` higher.
+4. Not worse than the champion: MAE on the same days at most `mae_tolerance` higher,
+   judged on at least `min_common_days` days.
 """
 
 from dataclasses import dataclass
@@ -35,6 +36,7 @@ class GateRules:
     mae_tolerance: float = 0.01
     coverage_min: float = 0.70
     coverage_max: float = 0.90
+    min_common_days: int = 28
     load_min_mw: float = 3_000.0
     load_max_mw: float = 20_000.0
 
@@ -112,8 +114,12 @@ def _not_worse_than_champion(
         return Check(name, True, "no champion yet")
     candidate = daily_mae(results)[MODEL]
     common = candidate.index.intersection(champion.dropna().index)
-    if common.empty:
-        return Check(name, False, "no days in common with the champion")
+    if len(common) < rules.min_common_days:
+        return Check(
+            name,
+            False,
+            f"{len(common)} days in common with the champion, need {rules.min_common_days}",
+        )
     mine, theirs = float(np.mean(candidate[common])), float(np.mean(champion[common]))
     limit = theirs * (1 + rules.mae_tolerance)
     return Check(

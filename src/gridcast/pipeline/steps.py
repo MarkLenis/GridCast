@@ -73,6 +73,7 @@ def _rules(settings: Settings, tolerance: float) -> GateRules:
         mae_tolerance=tolerance,
         coverage_min=settings.gate_coverage_min,
         coverage_max=settings.gate_coverage_max,
+        min_common_days=settings.gate_min_common_days,
     )
 
 

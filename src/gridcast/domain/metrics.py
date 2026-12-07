@@ -22,6 +22,12 @@ BENCHMARKS = (NAIVE, ELIA_WEEK_AHEAD, ELIA_DAY_AHEAD)
 MODEL = "model"
 
 PEAK_HOURS = range(17, 20)  # local evening peak, when charging is shifted away
+SEASONS = {
+    "winter": (12, 1, 2),
+    "spring": (3, 4, 5),
+    "summer": (6, 7, 8),
+    "autumn": (9, 10, 11),
+}
 COVERAGE_TARGET = 0.8
 
 
@@ -59,6 +65,8 @@ def slice_masks(results: pd.DataFrame) -> dict[str, np.ndarray]:
     masks.update({t.value: types == t for t in DayType})
     masks["christmas"] = np.array([is_christmas_break(d) for d in days])
     masks["peak"] = np.isin(index.tz_convert(TIMEZONE).hour, list(PEAK_HOURS))
+    months = np.array([d.month for d in days])
+    masks.update({season: np.isin(months, list(m)) for season, m in SEASONS.items()})
     return masks
 
 
@@ -95,9 +103,17 @@ def scorable(results: pd.DataFrame) -> pd.DataFrame:
 
 
 def score_slices(results: pd.DataFrame) -> pd.DataFrame:
-    """One row of scores per slice: all, workday, weekend, holiday, christmas, peak."""
+    """One row of scores per non-empty slice: all, day types, christmas, peak, seasons."""
     rows = scorable(results)
     table = {name: _scores(rows[mask]) for name, mask in slice_masks(rows).items() if mask.any()}
+    return pd.DataFrame.from_dict(table, orient="index")
+
+
+def monthly_scores(results: pd.DataFrame) -> pd.DataFrame:
+    """Scores per local calendar month (YYYY-MM), to see where in the year a model is weak."""
+    rows = scorable(results)
+    months = pd.Index([f"{d:%Y-%m}" for d in local_days(pd.DatetimeIndex(rows.index))])
+    table = {month: _scores(group) for month, group in rows.groupby(months)}
     return pd.DataFrame.from_dict(table, orient="index")
 
 

@@ -27,6 +27,7 @@ def fast_training(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setenv("GRIDCAST_TRAIN_YEARS", "1")
     monkeypatch.setenv("GRIDCAST_GATE_COVERAGE_MIN", "0.5")
     monkeypatch.setenv("GRIDCAST_GATE_COVERAGE_MAX", "0.99")
+    monkeypatch.setenv("GRIDCAST_GATE_MIN_COMMON_DAYS", "7")
 
     def light(settings: Settings, args: argparse.Namespace) -> TrainConfig:
         return TrainConfig(
@@ -58,7 +59,10 @@ def test_backtest_then_gate(
     scores = json.loads((out / commands.SCORES_FILE).read_text())
     assert scores["feature_set"] == "v1"
     assert scores["weeks"] == 1
+    assert scores["retrain_every"] == 4
+    assert scores["config"]["feature_set"] == "v1"
     assert len(scores["daily"]) == 7
+    assert list(scores["monthly"]) == ["2026-01"]
     assert scores["slices"]["all"]["skill_naive"] > 0
 
     assert cli.main(["gate", "--candidate", str(out)]) == 0
@@ -75,7 +79,7 @@ def test_backtest_then_gate(
 def test_control_model_is_rejected_against_champion(history_file: Path, tmp_path: Path) -> None:
     champion, control = tmp_path / "champion", tmp_path / "control"
     end = "2026-01-20"
-    assert backtest(history_file, champion, "--end", end) == 0
+    assert backtest(history_file, champion, "--end", end, "--retrain-every", "1") == 0
     assert backtest(history_file, control, "--end", end, "--features", "no-weekday") == 0
     args = ["gate", "--candidate", str(control), "--champion", str(champion)]
     assert cli.main(args) == 1

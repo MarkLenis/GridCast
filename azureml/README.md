@@ -5,7 +5,7 @@ Every step runs a `gridcast` command in the training image, so the same run work
 
 | Step | Command | Output |
 |---|---|---|
-| `backtest` | `gridcast pipeline backtest` | 8-week rolling-origin backtest; MAE, skill and coverage per slice logged to MLflow |
+| `backtest` | `gridcast pipeline backtest` | 52-week rolling-origin backtest, retrained every 4 weeks; MAE, skill and coverage per slice logged to MLflow |
 | `gate` | `gridcast pipeline gate` | `gate.json`: promotion rules and the comparison with the reference model (below) |
 | `train` | `gridcast pipeline train` | Final model on all history with its backtest evidence in `backtest/`; skipped if the gate rejected |
 
