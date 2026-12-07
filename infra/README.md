@@ -18,17 +18,17 @@ in Switzerland North. CI only lints and builds it; deploying is a manual step.
 
 Pay-as-you-go prices for Switzerland North (Azure Retail Prices API, December 2026):
 
-| Item | Price | Free on Azure for Students |
+| Item | Price | Free on this subscription |
 | --- | --- | --- |
-| PostgreSQL B1ms + 32 GB | about 0.02 EUR/h + 4.4 EUR/month, about 19 EUR/month | 750 h, 32 GB, 12 months, new Azure customers only |
-| Registry Basic / Standard | 0.15 / 0.61 EUR/day | One Standard registry, 12 months, new customers only |
+| PostgreSQL B1ms + 32 GB | about 19 EUR/month | 750 h, 32 GB storage, 32 GB backup, 12 months |
+| Registry Standard (Basic) | 0.61 (0.15) EUR/day | One Standard registry, 100 GB, 12 months |
 | AKS nodes, 2 x B2s | 2.3 EUR/day while running | Control plane only (free tier) |
 | AKS stopped | public IP, about 0.11 EUR/day | No |
 | ML compute DS2 v2 | 0.14 EUR/h while a job runs | No |
 
-Check the subscription's **Free services** page in the portal before the first
-deployment. If the Standard registry is listed there, set `registrySku = 'Standard'`
-in `main.bicepparam`. If PostgreSQL is not listed, it costs about 19 EUR a month.
+The portal's **Free services** page lists both PostgreSQL B1ms and one Standard
+registry, so the sizes here match that allowance; do not raise PostgreSQL above
+B1ms or 32 GB. When the 12 months end, switch `registrySku` to `'Basic'`.
 
 Cost Management does not list Azure for Students as a supported offer, so the
 budget deployment may fail. The credit itself is a hard limit: resources stop

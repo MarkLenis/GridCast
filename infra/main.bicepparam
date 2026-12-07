@@ -9,7 +9,8 @@ param postgresClientIp = readEnvironmentVariable('GRIDCAST_CLIENT_IP', '')
 // Set GRIDCAST_DEPLOY_AKS=true for the Kubernetes stage only.
 param deployAks = bool(readEnvironmentVariable('GRIDCAST_DEPLOY_AKS', 'false'))
 
-param registrySku = 'Basic'
+// Free for 12 months on this subscription; Basic once that ends.
+param registrySku = 'Standard'
 
 // No budget is created while GRIDCAST_BUDGET_EMAIL is empty.
 var budgetEmail = readEnvironmentVariable('GRIDCAST_BUDGET_EMAIL', '')

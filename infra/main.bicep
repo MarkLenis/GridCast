@@ -28,9 +28,9 @@ param postgresAllowAzureServices bool = true
 @description('Optional developer IP for the PostgreSQL firewall.')
 param postgresClientIp string = ''
 
-@description('Basic is the cheapest paid tier; Standard is free for 12 months only on the student free-services list.')
+@description('Standard is on the subscription\'s 12-month free-services list; Basic is the cheapest paid tier.')
 @allowed(['Basic', 'Standard'])
-param registrySku string = 'Basic'
+param registrySku string = 'Standard'
 
 @description('Create the AKS cluster; keep false until the serving stage to save credit.')
 param deployAks bool = false
