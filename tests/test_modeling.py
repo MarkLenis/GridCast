@@ -1,0 +1,204 @@
+from dataclasses import replace
+from datetime import date, timedelta
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from gridcast.domain.contract import day_intervals
+from gridcast.domain.features import build_features, load_cutoff
+from gridcast.domain.metrics import ACTUAL, NAIVE, P10, P50, P90, coverage, daily_mae
+from gridcast.errors import InsufficientDataError
+from gridcast.modeling import training
+from gridcast.modeling.gate import GateRules, evaluate_gate
+from gridcast.modeling.history import LOAD, last_complete_day
+from gridcast.modeling.model import QuantileModel, TrainConfig
+from gridcast.modeling.training import backtest, forecast_day, train, training_set
+from tests.synthetic import results_for, synthetic_history
+
+FIRST = date(2025, 9, 1)
+CONFIG = TrainConfig(num_boost_round=60, min_data_in_leaf=50, calibration_days=14)
+
+
+@pytest.fixture(scope="module")
+def history() -> pd.DataFrame:
+    return synthetic_history(FIRST, 200)
+
+
+@pytest.fixture(scope="module")
+def end(history: pd.DataFrame) -> date:
+    return last_complete_day(history[LOAD])
+
+
+@pytest.fixture(scope="module")
+def model(history: pd.DataFrame, end: date) -> QuantileModel:
+    return train(history[LOAD], end, 1, CONFIG)
+
+
+def test_training_set_window(history: pd.DataFrame, end: date) -> None:
+    features, target = training_set(history[LOAD], end, 1)
+    days = pd.DatetimeIndex(features.index).tz_convert("Europe/Brussels").normalize()
+    assert days.min().date() == FIRST + timedelta(days=28)
+    assert days.max().date() == end
+    assert target.notna().all()
+    assert len(features) == len(target)
+
+
+def test_training_set_errors(history: pd.DataFrame) -> None:
+    with pytest.raises(InsufficientDataError, match="no measured load"):
+        training_set(history[LOAD] * np.nan, date(2026, 1, 1), 1)
+    with pytest.raises(InsufficientDataError, match="no training days"):
+        training_set(history[LOAD], FIRST + timedelta(days=10), 1)
+
+
+def test_train_needs_room_for_calibration(history: pd.DataFrame) -> None:
+    with pytest.raises(InsufficientDataError, match="calibration"):
+        train(history[LOAD], FIRST + timedelta(days=35), 1, CONFIG)
+
+
+def test_model_metadata(model: QuantileModel, end: date) -> None:
+    assert model.metadata["trained_through"] == end
+    assert model.metadata["trained_from"] == FIRST + timedelta(days=28)
+    assert model.margin > -1_000
+
+
+def test_predictions_are_ordered(model: QuantileModel, history: pd.DataFrame, end: date) -> None:
+    predicted = model.predict(build_features(history[LOAD], [end]))
+    assert list(predicted.columns) == [P10, P50, P90]
+    assert (predicted[P10] <= predicted[P50]).all()
+    assert (predicted[P50] <= predicted[P90]).all()
+
+
+def test_save_and_load(model: QuantileModel, history: pd.DataFrame, tmp_path: Path) -> None:
+    model.save(tmp_path)
+    assert {p.name for p in tmp_path.iterdir()} == {"model.json", "p10.txt", "p50.txt", "p90.txt"}
+    loaded = QuantileModel.load(tmp_path)
+    features = build_features(history[LOAD], [date(2026, 3, 1)])
+    pd.testing.assert_frame_equal(loaded.predict(features), model.predict(features))
+    assert loaded.config == model.config
+    assert loaded.margin == model.margin
+
+
+def test_training_is_reproducible(model: QuantileModel, history: pd.DataFrame, end: date) -> None:
+    again = train(history[LOAD], end, 1, CONFIG)
+    features = build_features(history[LOAD], [end])
+    pd.testing.assert_frame_equal(again.predict(features), model.predict(features))
+
+
+def test_calibration_reaches_target(model: QuantileModel, history: pd.DataFrame) -> None:
+    features, target = training_set(history[LOAD], date(2026, 2, 1), 1)
+    model.calibrate(features, target, 0.8)
+    predicted = model.predict(features)
+    assert coverage(target, predicted[P10], predicted[P90]) >= 0.8
+
+
+def test_forecast_day(model: QuantileModel, history: pd.DataFrame, end: date) -> None:
+    rows = forecast_day(model, history[LOAD], end + timedelta(days=2))
+    assert [r.interval_start for r in rows] == list(day_intervals(end + timedelta(days=2)))
+
+
+def test_forecast_day_refuses_without_recent_load(
+    model: QuantileModel, history: pd.DataFrame, end: date
+) -> None:
+    stale = history[LOAD][: pd.Timestamp(day_intervals(end - timedelta(days=40))[0])]
+    with pytest.raises(InsufficientDataError, match="load_d2"):
+        forecast_day(model, stale, end)
+
+
+@pytest.fixture(scope="module")
+def results(history: pd.DataFrame, end: date) -> pd.DataFrame:
+    return backtest(history, end=end, weeks=2, years=1, config=CONFIG)
+
+
+def test_backtest_covers_every_interval(results: pd.DataFrame, end: date) -> None:
+    days = [end - timedelta(days=13 - i) for i in range(14)]
+    assert list(results.index) == [t for d in days for t in day_intervals(d)]
+    assert results[[ACTUAL, P10, P50, P90, NAIVE]].notna().all().all()
+
+
+def test_backtest_trains_only_on_load_known_at_first_run(
+    history: pd.DataFrame, end: date, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[tuple[date, pd.Timestamp]] = []
+
+    def spy(load: pd.Series, last_day: date, years: int, config: TrainConfig) -> QuantileModel:
+        seen.append((last_day, pd.Timestamp(load.index.max())))
+        return train(load, last_day, years, config)
+
+    monkeypatch.setattr(training, "train", spy)
+    backtest(history, end=end, weeks=1, years=1, config=CONFIG)
+    [(last_day, latest)] = seen
+    assert latest < pd.Timestamp(load_cutoff(last_day + timedelta(days=2)))
+
+
+def test_backtest_beats_naive_and_passes_gate(results: pd.DataFrame) -> None:
+    decision = evaluate_gate(results, GateRules(coverage_min=0.6, coverage_max=0.95))
+    assert decision.passed, decision.checks
+
+
+def test_control_model_without_weekday_fails_gate(history: pd.DataFrame, end: date) -> None:
+    control = backtest(
+        history, end=end, weeks=1, years=1, config=replace(CONFIG, feature_set="no-weekday")
+    )
+    decision = evaluate_gate(control, GateRules())
+    checks = {c.name: c.ok for c in decision.checks}
+    assert not decision.passed
+    assert checks["beats_naive"] is False
+
+
+DAYS = [date(2026, 12, 7) + timedelta(days=i) for i in range(7)]
+
+
+def checks_of(results: pd.DataFrame, champion: pd.Series | None = None) -> dict[str, bool]:
+    decision = evaluate_gate(results, GateRules(), champion)
+    return {c.name: c.ok for c in decision.checks}
+
+
+def test_gate_accepts_good_candidate_without_champion() -> None:
+    decision = evaluate_gate(results_for(DAYS), GateRules(coverage_min=0, coverage_max=1))
+    assert decision.passed
+    assert decision.checks[-1].detail == "no champion yet"
+
+
+def test_gate_rejects_worse_than_naive() -> None:
+    results = results_for(DAYS)
+    results[NAIVE] = results[ACTUAL] + 5
+    assert checks_of(results)["beats_naive"] is False
+
+
+def test_gate_rejects_uncalibrated_interval() -> None:
+    assert checks_of(results_for(DAYS))["calibrated_interval"] is False  # coverage 1.0
+
+
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [
+        (lambda r: r.iloc[:-1], "1 intervals missing"),
+        (lambda r: r.assign(p50=np.nan), "missing values"),
+        (lambda r: r.assign(p90=99_000.0), "out of range"),
+        (lambda r: r.assign(p10=r[P50] + 1), "p10 <= p50 <= p90"),
+    ],
+)
+def test_gate_rejects_insane_output(change: object, expected: str) -> None:
+    results = change(results_for(DAYS))  # type: ignore[operator]
+    check = evaluate_gate(results, GateRules()).checks[0]
+    assert check.name == "sane_output"
+    assert not check.ok
+    assert expected in check.detail
+
+
+@pytest.mark.parametrize(("champion_mae", "ok"), [(10.0, True), (9.91, True), (9.8, False)])
+def test_gate_compares_with_champion(champion_mae: float, ok: bool) -> None:
+    champion = pd.Series(champion_mae, index=pd.Index(DAYS))
+    assert checks_of(results_for(DAYS), champion)["not_worse_than_champion"] is ok
+
+
+def test_gate_needs_common_days_with_champion() -> None:
+    champion = pd.Series(10.0, index=pd.Index([date(2020, 1, 1)]))
+    assert checks_of(results_for(DAYS), champion)["not_worse_than_champion"] is False
+
+
+def test_gate_uses_daily_mae_of_champion_backtest() -> None:
+    champion = daily_mae(results_for(DAYS, error=12.0))["model"]
+    assert checks_of(results_for(DAYS), champion)["not_worse_than_champion"] is True

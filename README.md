@@ -12,6 +12,19 @@ intervals, trained on Azure ML and served by FastAPI on AKS.
 
 Defined in [`src/gridcast/domain/contract.py`](src/gridcast/domain/contract.py).
 
+## Model
+
+LightGBM per quantile on calendar and load-lag features, interval calibrated on held-out days.
+Features, gate rules and backtest results: [`docs/model-v1.md`](docs/model-v1.md).
+Step-by-step training with data checks and charts: [`notebooks/model_v1.ipynb`](notebooks/model_v1.ipynb)
+(`uv sync --group notebook`).
+
+```
+uv run gridcast backtest --history data/ods001.parquet --out models/backtest/v1
+uv run gridcast gate --candidate models/backtest/v1 [--champion models/backtest/champion]
+uv run gridcast train --history data/ods001.parquet --out models/candidate
+```
+
 ## Layout
 
 ```
@@ -31,7 +44,7 @@ tests/        pytest, no network
 docs/         design notes and source findings
 ```
 
-Only `domain/` and `sources/` exist so far; the rest arrive with later stages.
+`domain/`, `sources/` and `modeling/` exist so far; the rest arrive with later stages.
 Dependencies point inward: `domain` imports nothing from the rest of the package.
 Each stage adds its own subcommand to `cli.py` and its settings to `settings.py`.
 

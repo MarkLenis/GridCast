@@ -6,6 +6,10 @@ readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "httpx>=0.28",
+    "lightgbm>=4.5",
+    "numpy>=2.0",
+    "pandas>=2.2",
+    "pyarrow>=18",
     "pydantic>=2.10",
     "pydantic-settings>=2.7",
 ]
@@ -16,9 +20,15 @@ gridcast = "gridcast.cli:main"
 [dependency-groups]
 dev = [
     "mypy>=1.15",
+    "pandas-stubs>=2.2",
     "pytest>=8.3",
     "pytest-cov>=6.0",
     "ruff>=0.9",
+]
+notebook = [
+    "ipykernel>=6.29",
+    "matplotlib>=3.9",
+    "nbconvert>=7.16",
 ]
 
 [build-system]
