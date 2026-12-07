@@ -1,7 +1,8 @@
 """Fallback chain: the API answers with the best forecast it can get and says how.
 
 1. our model, stored by the daily cycle;
-2. our model, computed now from the database and stored;
+2. our model, computed now from the database once the run's data cutoff has passed,
+   and stored when the day has not started yet;
 3. an earlier model version stored for the day;
 4. Elia's own forecast for the day (day-ahead, most recent, week-ahead);
 5. the naive baseline, stored or computed (same interval one, else two weeks earlier);
@@ -141,7 +142,9 @@ class ForecastService:
             if own:
                 return self._served(run, own[0], degraded=False)
         load = self._history(run)
-        if self.model is not None:
+        # Before the run's data cutoff the model would see less data than the contract
+        # promises, so a forecast two or more days ahead is never computed.
+        if self.model is not None and self._clock() >= run.data_cutoff:
             try:
                 return self._compute(run, self.model, load)
             except (InsufficientDataError, ContractViolationError) as exc:

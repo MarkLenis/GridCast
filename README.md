@@ -105,7 +105,8 @@ variable `DAILY_ENABLED=true` is set and need:
 The service always answers and says how. Fallback chain for a forecast:
 
 1. our model, stored by the daily cycle;
-2. our model, computed from the database and stored (only before the day starts);
+2. our model, computed from the database once the run's data cutoff has passed
+   (stored only before the day starts);
 3. an earlier model version stored for the day;
 4. Elia's forecast for the day: day-ahead, most recent, else week-ahead;
 5. naive baseline, stored or computed;

@@ -113,11 +113,20 @@ def test_model_forecast_of_a_started_day_is_not_stored(
 def test_earlier_model_version_when_the_model_cannot_forecast(
     make_service: MakeService, load: pd.DataFrame, model: ServingModel
 ) -> None:
-    # Two days ahead: D-2 is today, not measured yet, so the model refuses.
-    later = TOMORROW + timedelta(days=1)
-    store = MemoryStore(load, [flat_forecast(later, "model", "v0", NOW)])
-    served = make_service(store, model).forecast(later)
+    store = MemoryStore(load.assign(load_mw=np.nan), [flat_forecast(PAST, "model", "v0", NOW)])
+    served = make_service(store, model).forecast(PAST)
     assert (served.source, served.model_version, served.degraded) == ("model", "v0", True)
+
+
+def test_no_model_forecast_before_the_data_cutoff(
+    make_service: MakeService, load: pd.DataFrame, model: ServingModel
+) -> None:
+    # Two days ahead the run's cutoff (local midnight tomorrow) has not passed yet.
+    later = TOMORROW + timedelta(days=1)
+    store = MemoryStore(load)
+    served = make_service(store, model).forecast(later)
+    assert (served.source, served.degraded) == ("naive", True)
+    assert store.saved == []
 
 
 def test_elia_day_ahead_without_a_model(make_service: MakeService, load: pd.DataFrame) -> None:
