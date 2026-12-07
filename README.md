@@ -44,7 +44,7 @@ tests/        pytest, no network
 docs/         design notes and source findings
 ```
 
-`api/` and the Kubernetes manifests arrive with later stages.
+The Kubernetes manifests arrive with a later stage.
 Dependencies point inward: `domain` imports nothing from the rest of the package.
 Each stage adds its own subcommand to `cli.py` and its settings to `settings.py`.
 
@@ -86,6 +86,42 @@ variable `DAILY_ENABLED=true` is set and need:
 | variable | `GRIDCAST_RAW_STORE_URL` | Blob container URL; without it raw files are kept as run artifacts |
 | variables | `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` | OIDC sign-in (Blob access, firewall) |
 | variables | `AZURE_RESOURCE_GROUP`, `POSTGRES_SERVER` | optional: open the PostgreSQL firewall for the runner during the job |
+
+## API
+
+`gridcast serve` runs FastAPI on port 8000 (`GRIDCAST_API_*` settings).
+
+| Endpoint | Returns |
+|---|---|
+| `GET /v1/forecasts/{day}` | P10/P50/P90 per interval of a local day (`YYYY-MM-DD`, `today`, `tomorrow`), with `source`, `model_version`, `method`, `issued_at`, `degraded` |
+| `GET /v1/charging-windows/{day}?hours=3&count=3` | non-overlapping windows with the lowest (`best`) and highest (`peak`) expected load |
+| `GET /v1/metrics/charging-windows?days=14&hours=3` | per series and day: measured load in the recommended window minus the best window (MW) and hit rate |
+| `GET /v1/metrics/summary?days=28` | MAE, RMSE, coverage, pinball, skill vs naive and MAE by day type per series |
+| `GET /v1/model` | served model version and training metadata |
+| `GET /healthz`, `GET /readyz` | process alive; model loaded and passed a trial forecast |
+
+`/v1/*` requires the `X-API-Key` header when `GRIDCAST_API_KEY` is set.
+
+The service always answers and says how. Fallback chain for a forecast:
+
+1. our model, stored by the daily cycle;
+2. our model, computed from the database and stored (only before the day starts);
+3. an earlier model version stored for the day;
+4. Elia's forecast for the day: day-ahead, most recent, else week-ahead;
+5. naive baseline, stored or computed;
+6. the last answer for that day kept in memory, when the database is down;
+7. otherwise 503 with `Retry-After`.
+
+Steps 3-6 set `degraded: true`. The model is baked into the image from `models/serving/`
+(the `gridcast train` output); without it the API still serves steps 3-7 and `/readyz` is 503.
+
+```
+gridcast train --out models/serving
+docker build --build-arg MODEL_VERSION=v1 -t gridcast .
+docker run --rm -p 8000:8000 -e GRIDCAST_DATABASE_URL=... gridcast serve
+```
+
+## Image
 
 One image serves every role:
 
