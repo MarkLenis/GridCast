@@ -1,0 +1,23 @@
+name: weather-history
+
+on:
+  push:
+    branches: [data/weather-history]
+
+permissions:
+  contents: read
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch
+        run: python3 scripts/fetch_weather.py raw 2026-12-07
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: weather-raw
+          path: raw
+          retention-days: 7
