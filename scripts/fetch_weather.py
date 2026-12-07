@@ -37,18 +37,20 @@ def get(url: str, params: dict[str, str]) -> bytes:
         except urllib.error.HTTPError as exc:
             body = exc.read()[:300]
             print(f"HTTP {exc.code} {body!r} attempt {attempt}", flush=True)
-            if exc.code not in (429, 500, 502, 503, 504):
+            if exc.code not in (429, 500, 502, 503, 504) or b"Daily" in body:
                 raise
         except (urllib.error.URLError, TimeoutError) as exc:
             print(f"{exc} attempt {attempt}", flush=True)
-        time.sleep(min(600, 30 * 2**attempt))
+        time.sleep(min(120, 15 * 2**attempt))
     raise RuntimeError(f"giving up on {full}")
 
 
-def main(out: Path, end: date) -> None:
+def main(out: Path, end: date, only: str) -> None:
     out.mkdir(parents=True, exist_ok=True)
     for source, (url, variables, start) in SOURCES.items():
         for name, (lat, lon) in POINTS.items():
+            if name != only:
+                continue
             year_start = start
             while year_start <= end:
                 year_end = min(end, date(year_start.year, 12, 31))
@@ -67,9 +69,21 @@ def main(out: Path, end: date) -> None:
                     path.parent.mkdir(parents=True, exist_ok=True)
                     path.write_bytes(body)
                     print(f"{path} {len(body)} bytes", flush=True)
-                    time.sleep(5)
+                    time.sleep(2)
                 year_start = year_end + timedelta(days=1)
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]), date.fromisoformat(sys.argv[2]))
+    if sys.argv[3] == "probe":
+        lat, lon = POINTS["brussels"]
+        params = {
+            "latitude": str(lat),
+            "longitude": str(lon),
+            "hourly": "temperature_2m_previous_day1,temperature_2m_previous_day2",
+            "past_days": "2",
+            "forecast_days": "3",
+            "timezone": "UTC",
+        }
+        print(get(SOURCES["previous"][0], params).decode())
+    else:
+        main(Path(sys.argv[1]), date.fromisoformat(sys.argv[2]), sys.argv[3])
