@@ -7,7 +7,7 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic>=1.20",
     "azure-identity>=1.27",
-    "azure-storage-blob>=12.31",
+    "azure-storage-blob>=12.27",
     "httpx>=0.28",
     "lightgbm>=4.5",
     "numpy>=2.0",
@@ -17,6 +17,7 @@ dependencies = [
     "pyarrow>=18",
     "pydantic>=2.10",
     "pydantic-settings>=2.7",
+    "pyyaml>=6.0.4",
     "sqlalchemy>=2.1",
 ]
 
@@ -24,12 +25,16 @@ dependencies = [
 gridcast = "gridcast.cli:main"
 
 [dependency-groups]
+azureml = [
+    "azureml-mlflow>=1.60",
+]
 dev = [
     "mypy>=1.15",
     "pandas-stubs>=3.1",
     "pytest>=8.3",
     "pytest-cov>=6.0",
     "ruff>=0.9",
+    "types-pyyaml>=6.0.12.20261206",
 ]
 notebook = [
     "ipykernel>=6.29",

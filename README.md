@@ -25,6 +25,17 @@ uv run gridcast gate --candidate models/backtest/v1 [--champion models/backtest/
 uv run gridcast train --history data/ods001.parquet --out models/candidate
 ```
 
+## Training in Azure ML
+
+The `train` workflow snapshots the history into a data asset, runs the pipeline
+backtest -> gate -> train in Azure ML and registers the model with `stage=challenger`
+only if the gate passed. Details: [`azureml/README.md`](azureml/README.md).
+
+```
+uv run gridcast snapshot --out .data/history.parquet          # from PostgreSQL
+uv run gridcast pipeline spec --history azureml:gridcast-history:<v> --environment azureml:gridcast-train:<v>
+```
+
 ## Layout
 
 ```
@@ -34,6 +45,7 @@ src/gridcast/
   data/       ingestion and validation
   storage/    PostgreSQL models, repositories, Alembic migrations
   modeling/   training, backtest, admission rules
+  pipeline/   Azure ML steps, history snapshot, job spec and registry glue
   api/        FastAPI service
   cli.py      `gridcast <command>` entry point used everywhere
   settings.py GRIDCAST_* environment configuration

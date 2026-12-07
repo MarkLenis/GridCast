@@ -1,0 +1,20 @@
+$schema: https://azuremlschemas.azureedge.net/latest/commandComponent.schema.json
+type: command
+name: gridcast_backtest
+display_name: Backtest
+description: Rolling-origin backtest over the last weeks; logs MAE, skill and coverage per slice.
+inputs:
+  history:
+    type: uri_file
+  features:
+    type: string
+    default: v1
+outputs:
+  backtest:
+    type: uri_folder
+environment: azureml:gridcast-train@latest
+command: >-
+  gridcast pipeline backtest
+  --history ${{inputs.history}}
+  --features ${{inputs.features}}
+  --out ${{outputs.backtest}}

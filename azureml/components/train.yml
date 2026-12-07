@@ -1,0 +1,19 @@
+$schema: https://azuremlschemas.azureedge.net/latest/commandComponent.schema.json
+type: command
+name: gridcast_train
+display_name: Final training
+description: Trains the model on all history if the gate passed, with the gate evidence inside it.
+inputs:
+  history:
+    type: uri_file
+  evaluation:
+    type: uri_folder
+outputs:
+  model:
+    type: custom_model
+environment: azureml:gridcast-train@latest
+command: >-
+  gridcast pipeline train
+  --history ${{inputs.history}}
+  --evaluation ${{inputs.evaluation}}
+  --out ${{outputs.model}}

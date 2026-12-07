@@ -71,6 +71,10 @@ class Settings(BaseSettings):
     gate_coverage_min: float = 0.70
     gate_coverage_max: float = 0.90
 
+    # Azure ML pipeline job: compute cluster (infra/modules/ml.bicep) and experiment.
+    aml_compute: str = "cpu-cluster"
+    aml_experiment: str = "gridcast-train"
+
 
 @lru_cache
 def get_settings() -> Settings:

@@ -1,0 +1,227 @@
+name: train
+
+# Weekly retraining in Azure ML: backtest -> promotion gate -> final model.
+# Monday 11:00 UTC, after Elia's ods001 batch and the midday `daily` run have the weekend.
+# The model is registered (stage=challenger) only when the gate passes.
+on:
+  schedule:
+    - cron: "0 11 * * 1"
+  workflow_dispatch:
+    inputs:
+      source:
+        description: History source
+        type: choice
+        options: [database, elia]
+        default: database
+      features:
+        description: Feature set
+        type: string
+        default: v1
+      dry_run:
+        description: Only write the job spec; create nothing in Azure
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: train
+  cancel-in-progress: false
+
+env:
+  SOURCE: ${{ inputs.source || 'database' }}
+  FEATURES: ${{ inputs.features || 'v1' }}
+  DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
+  GRIDCAST_DATABASE_URL: ${{ secrets.GRIDCAST_DATABASE_URL }}
+  AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+  AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+  AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+  AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+  AZURE_ML_WORKSPACE: ${{ vars.AZURE_ML_WORKSPACE || 'mlw-gridcast' }}
+  # The firewall is opened only when the snapshot is read from the database.
+  POSTGRES_SERVER: ${{ (inputs.source || 'database') == 'database' && vars.POSTGRES_SERVER || '' }}
+  ELIA_EXPORT: https://opendata.elia.be/api/explore/v2.1/catalog/datasets/ods001/exports/parquet
+  # Azure ML asset names (azureml/README.md).
+  DATA_NAME: gridcast-history
+  ENV_NAME: gridcast-train
+  MODEL_NAME: gridcast
+
+jobs:
+  train:
+    # Scheduled runs start once the Azure side exists and TRAIN_ENABLED is set.
+    if: vars.TRAIN_ENABLED == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    # Federated credential `environment:azure` lets manual runs sign in from any branch.
+    environment: azure
+    timeout-minutes: 120
+    outputs:
+      registered: ${{ steps.register.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/gridcast-env
+
+      - name: Snapshot history
+        id: snapshot
+        run: |
+          mkdir -p .data
+          if [ "$SOURCE" = elia ]; then
+            curl -fsSL --retry 3 -o .data/ods001.parquet "$ELIA_EXPORT"
+            uv run gridcast snapshot --source .data/ods001.parquet --out .data/history.parquet > .data/snapshot.json
+          else
+            uv run gridcast snapshot --out .data/history.parquet > .data/snapshot.json
+          fi
+          cat .data/snapshot.json
+          echo "version=$(jq -r .version .data/snapshot.json)" >> "$GITHUB_OUTPUT"
+          echo "last_day=$(jq -r .last_day .data/snapshot.json)" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(jq -r .sha256 .data/snapshot.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Close firewall
+        if: ${{ always() && env.POSTGRES_SERVER != '' }}
+        run: >
+          az postgres flexible-server firewall-rule delete --yes
+          --resource-group "$AZURE_RESOURCE_GROUP" --name "$POSTGRES_SERVER"
+          --rule-name "gh-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+
+      - name: Azure ML CLI
+        if: env.AZURE_CLIENT_ID != ''
+        run: |
+          az extension add --name ml --upgrade --yes --only-show-errors
+          az configure --defaults group="$AZURE_RESOURCE_GROUP" workspace="$AZURE_ML_WORKSPACE"
+          registry=$(az ml workspace show --query container_registry -o tsv)
+          echo "ACR_NAME=${registry##*/}" >> "$GITHUB_ENV"
+
+      - name: Register data asset
+        if: env.AZURE_CLIENT_ID != '' && env.DRY_RUN != 'true'
+        env:
+          VERSION: ${{ steps.snapshot.outputs.version }}
+        run: |
+          if az ml data show --name "$DATA_NAME" --version "$VERSION" --only-show-errors > /dev/null 2>&1; then
+            echo "$DATA_NAME:$VERSION exists"
+          else
+            az ml data create --name "$DATA_NAME" --version "$VERSION" --type uri_file \
+              --path .data/history.parquet \
+              --description "Elia load history through ${{ steps.snapshot.outputs.last_day }} (ods001 layout)" \
+              --tags source="$SOURCE" last_day="${{ steps.snapshot.outputs.last_day }}" \
+                     sha256="${{ steps.snapshot.outputs.sha256 }}" commit="$GITHUB_SHA" \
+              --output none
+          fi
+
+      # One environment version per commit: the package image plus azureml-mlflow.
+      - name: Training image and environment
+        id: image
+        run: |
+          tag="${GITHUB_SHA::12}"
+          echo "environment=azureml:$ENV_NAME:$tag" >> "$GITHUB_OUTPUT"
+          if [ -z "$AZURE_CLIENT_ID" ] || [ "$DRY_RUN" = true ]; then exit 0; fi
+          if az ml environment show --name "$ENV_NAME" --version "$tag" --only-show-errors > /dev/null 2>&1; then
+            echo "$ENV_NAME:$tag exists"
+            exit 0
+          fi
+          image="$ACR_NAME.azurecr.io/gridcast-train:$tag"
+          az acr login --name "$ACR_NAME"
+          docker build -t "gridcast:$tag" .
+          docker build -f azureml/Dockerfile --build-arg BASE_IMAGE="gridcast:$tag" -t "$image" .
+          docker push "$image"
+          az ml environment create --file azureml/environment.yml --version "$tag" \
+            --set image="$image" --output none
+
+      - name: Reference model
+        id: reference
+        run: |
+          models='[]'
+          if [ -n "$AZURE_CLIENT_ID" ]; then
+            models=$(az ml model list --name "$MODEL_NAME" -o json --only-show-errors 2> /dev/null || echo '[]')
+          fi
+          echo "model=$(echo "$models" | uv run gridcast pipeline reference)" >> "$GITHUB_OUTPUT"
+
+      - name: Job spec
+        env:
+          DATA: azureml:${{ env.DATA_NAME }}:${{ steps.snapshot.outputs.version }}
+          ENVIRONMENT: ${{ steps.image.outputs.environment }}
+          CHAMPION: ${{ steps.reference.outputs.model }}
+        run: |
+          uv run gridcast pipeline spec --history "$DATA" --environment "$ENVIRONMENT" \
+            ${CHAMPION:+--champion "$CHAMPION"} --features "$FEATURES" \
+            --tag commit="$GITHUB_SHA" --tag source="$SOURCE" \
+            --tag workflow_run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --out .data/azureml
+          {
+            echo "### Pipeline job"
+            echo
+            echo "Data \`$DATA\`, environment \`$ENVIRONMENT\`, compared with \`${CHAMPION:-nothing}\`."
+            echo
+            echo '```yaml'
+            cat .data/azureml/pipeline.yml
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Run pipeline
+        id: job
+        if: env.AZURE_CLIENT_ID != '' && env.DRY_RUN != 'true'
+        run: |
+          job=$(az ml job create --file .data/azureml/pipeline.yml --query name -o tsv)
+          echo "name=$job" >> "$GITHUB_OUTPUT"
+          studio=$(az ml job show --name "$job" --query services.Studio.endpoint -o tsv)
+          echo "Azure ML job [$job]($studio)" >> "$GITHUB_STEP_SUMMARY"
+          az ml job stream --name "$job" || true
+          status=$(az ml job show --name "$job" --query status -o tsv)
+          echo "status: $status"
+          if [ "$status" != Completed ]; then
+            echo "::error::Azure ML job $job ended as $status"
+            exit 1
+          fi
+
+      - name: Gate decision
+        id: gate
+        if: steps.job.outcome == 'success'
+        env:
+          JOB: ${{ steps.job.outputs.name }}
+        run: |
+          for output in evaluation model; do
+            az ml job download --name "$JOB" --output-name "$output" \
+              --download-path ".data/result/$output" --only-show-errors
+          done
+          evaluation=$(dirname "$(find .data/result/evaluation -name gate.json | head -n 1)")
+          echo "evaluation=$evaluation" >> "$GITHUB_OUTPUT"
+          echo "model=$(dirname "$(find .data/result/model -maxdepth 4 -name model.json | head -n 1)")" >> "$GITHUB_OUTPUT"
+          echo "passed=$(jq -r .passed "$evaluation/gate.json")" >> "$GITHUB_OUTPUT"
+          uv run gridcast pipeline summary --evaluation "$evaluation" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Register model
+        id: register
+        if: steps.gate.outputs.passed == 'true'
+        env:
+          JOB: ${{ steps.job.outputs.name }}
+          DATA: ${{ env.DATA_NAME }}:${{ steps.snapshot.outputs.version }}
+          CHAMPION: ${{ steps.reference.outputs.model }}
+        run: |
+          mapfile -t tags < <(uv run gridcast pipeline tags \
+            --evaluation "${{ steps.gate.outputs.evaluation }}" --model "${{ steps.gate.outputs.model }}" \
+            --tag data="$DATA" --tag commit="$GITHUB_SHA" --tag job="$JOB" \
+            --tag compared_with="${CHAMPION:-none}")
+          version=$(az ml model create --name "$MODEL_NAME" --type custom_model \
+            --path "azureml://jobs/$JOB/outputs/model" \
+            --description "Quantile load model from job $JOB, data $DATA" \
+            --tags "${tags[@]}" --query version -o tsv)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Registered \`$MODEL_NAME:$version\` with stage=challenger." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Rejected
+        if: steps.gate.outputs.passed == 'false'
+        run: |
+          echo "::warning::The gate rejected the candidate; nothing was registered."
+          echo "Gate rejected the candidate; nothing was registered." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep job spec and results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: train-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            .data/snapshot.json
+            .data/azureml
+            .data/result
+          if-no-files-found: ignore
+          retention-days: 30
