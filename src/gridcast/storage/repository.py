@@ -1,0 +1,206 @@
+"""Reads and idempotent writes. Every function takes an open connection."""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import date, datetime
+from typing import Any, cast
+
+import pandas as pd
+from sqlalchemy import Boolean, Connection, Table, and_, func, literal_column, or_, select, tuple_
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.sql.dml import ReturningInsert
+
+from gridcast.data.frames import VALUE_COLUMNS
+from gridcast.domain.contract import QuantileForecast
+from gridcast.storage.models import (
+    Forecast,
+    ForecastScore,
+    GridLoad,
+    PipelineRun,
+    WeatherForecast,
+)
+
+LOAD = cast(Table, GridLoad.__table__)
+FORECASTS = cast(Table, Forecast.__table__)
+SCORES = cast(Table, ForecastScore.__table__)
+WEATHER = cast(Table, WeatherForecast.__table__)
+RUNS = cast(Table, PipelineRun.__table__)
+
+
+@dataclass(frozen=True)
+class UpsertCounts:
+    inserted: int
+    updated: int
+
+
+def _none_if_nan(value: Any) -> Any:
+    return None if pd.isna(value) else value
+
+
+def upsert_load(conn: Connection, frame: pd.DataFrame, dataset: str) -> UpsertCounts:
+    """Insert new intervals, update changed ones; never replace a value with null."""
+    if frame.empty:
+        return UpsertCounts(0, 0)
+    rows = [
+        {
+            "interval_start": row["interval_start"].to_pydatetime(),
+            "dataset": dataset,
+            **{column: _none_if_nan(row[column]) for column in VALUE_COLUMNS},
+        }
+        for row in frame.to_dict("records")
+    ]
+    stmt = insert(LOAD)
+    merged = {
+        column: func.coalesce(stmt.excluded[column], LOAD.c[column]) for column in VALUE_COLUMNS
+    }
+    changed = [LOAD.c[column].is_distinct_from(merged[column]) for column in VALUE_COLUMNS]
+    upsert: ReturningInsert[bool] = stmt.on_conflict_do_update(
+        index_elements=[LOAD.c.interval_start],
+        set_={**merged, "dataset": stmt.excluded.dataset, "updated_at": func.now()},
+        where=or_(*changed),
+    ).returning(literal_column("xmax = 0", Boolean).label("inserted"))
+    inserted = updated = 0
+    for start in range(0, len(rows), 5_000):
+        for (was_inserted,) in conn.execute(upsert, rows[start : start + 5_000]):
+            inserted += int(was_inserted)
+            updated += int(not was_inserted)
+    return UpsertCounts(inserted, updated)
+
+
+def latest_measured(conn: Connection) -> datetime | None:
+    value: datetime | None = conn.scalar(
+        select(func.max(LOAD.c.interval_start)).where(LOAD.c.load_mw.is_not(None))
+    )
+    return value
+
+
+def read_load(conn: Connection, start: datetime, end: datetime) -> pd.DataFrame:
+    """Grid load rows with start <= interval_start < end, indexed by interval_start."""
+    query = (
+        select(LOAD.c.interval_start, *(LOAD.c[column] for column in VALUE_COLUMNS))
+        .where(LOAD.c.interval_start >= start, LOAD.c.interval_start < end)
+        .order_by(LOAD.c.interval_start)
+    )
+    frame = pd.DataFrame(conn.execute(query).all(), columns=["interval_start", *VALUE_COLUMNS])
+    frame["interval_start"] = pd.to_datetime(frame["interval_start"], utc=True)
+    return frame.set_index("interval_start").astype("float64")
+
+
+def forecast_exists(conn: Connection, source: str, model_version: str, day: date) -> bool:
+    query = select(func.count()).where(
+        FORECASTS.c.source == source,
+        FORECASTS.c.model_version == model_version,
+        FORECASTS.c.target_day == day,
+    )
+    return bool(conn.scalar(query))
+
+
+def insert_forecast(
+    conn: Connection,
+    *,
+    source: str,
+    model_version: str,
+    target_day: date,
+    issued_at: datetime,
+    data_cutoff: datetime,
+    rows: Sequence[QuantileForecast],
+) -> int:
+    """Write a forecast once; intervals already stored are kept as first issued."""
+    values = [
+        {
+            "source": source,
+            "model_version": model_version,
+            "target_day": target_day,
+            "interval_start": row.interval_start,
+            "p10": row.p10,
+            "p50": row.p50,
+            "p90": row.p90,
+            "issued_at": issued_at,
+            "data_cutoff": data_cutoff,
+        }
+        for row in rows
+    ]
+    stmt = insert(FORECASTS).on_conflict_do_nothing().returning(FORECASTS.c.id)
+    return len(conn.execute(stmt, values).all()) if values else 0
+
+
+def read_forecasts(conn: Connection, day: date) -> pd.DataFrame:
+    query = (
+        select(
+            FORECASTS.c.source,
+            FORECASTS.c.model_version,
+            FORECASTS.c.interval_start,
+            FORECASTS.c.p10,
+            FORECASTS.c.p50,
+            FORECASTS.c.p90,
+        )
+        .where(FORECASTS.c.target_day == day)
+        .order_by(FORECASTS.c.source, FORECASTS.c.model_version, FORECASTS.c.interval_start)
+    )
+    columns = ["source", "model_version", "interval_start", "p10", "p50", "p90"]
+    frame = pd.DataFrame(conn.execute(query).all(), columns=columns)
+    frame["interval_start"] = pd.to_datetime(frame["interval_start"], utc=True)
+    return frame
+
+
+def unscored_days(conn: Connection, before: date) -> list[date]:
+    """Days before `before` with a stored forecast that has no score yet."""
+    scored = select(SCORES.c.target_day, SCORES.c.source, SCORES.c.model_version)
+    key = tuple_(FORECASTS.c.target_day, FORECASTS.c.source, FORECASTS.c.model_version)
+    query = (
+        select(FORECASTS.c.target_day)
+        .where(and_(FORECASTS.c.target_day < before, key.not_in(scored)))
+        .distinct()
+        .order_by(FORECASTS.c.target_day)
+    )
+    return list(conn.scalars(query))
+
+
+def upsert_scores(conn: Connection, rows: Sequence[dict[str, Any]]) -> None:
+    if not rows:
+        return
+    stmt = insert(SCORES)
+    keys = ("intervals", "mae", "rmse", "pinball", "coverage")
+    conn.execute(
+        stmt.on_conflict_do_update(
+            index_elements=[SCORES.c.target_day, SCORES.c.source, SCORES.c.model_version],
+            set_={**{key: stmt.excluded[key] for key in keys}, "computed_at": func.now()},
+        ),
+        list(rows),
+    )
+
+
+def read_scores(conn: Connection, start: date, end: date) -> pd.DataFrame:
+    """Scores with start <= target_day <= end."""
+    columns = ["target_day", "source", "model_version", "intervals", "mae", "rmse"]
+    columns += ["pinball", "coverage"]
+    query = (
+        select(*(SCORES.c[column] for column in columns))
+        .where(SCORES.c.target_day >= start, SCORES.c.target_day <= end)
+        .order_by(SCORES.c.target_day, SCORES.c.source, SCORES.c.model_version)
+    )
+    return pd.DataFrame(conn.execute(query).all(), columns=columns)
+
+
+def weather_archived(conn: Connection, issued_on: date) -> bool:
+    return bool(conn.scalar(select(func.count()).where(WEATHER.c.issued_on == issued_on)))
+
+
+def insert_weather(conn: Connection, rows: Sequence[dict[str, Any]]) -> int:
+    """Keep the first fetch of each issue day; later fetches the same day are ignored."""
+    if not rows:
+        return 0
+    stmt = insert(WEATHER).on_conflict_do_nothing().returning(WEATHER.c.variable)
+    return len(conn.execute(stmt, list(rows)).all())
+
+
+def record_run(conn: Connection, **values: Any) -> None:
+    conn.execute(insert(RUNS).values(**values))
+
+
+def last_run(conn: Connection, command: str) -> dict[str, Any] | None:
+    query = (
+        select(RUNS).where(RUNS.c.command == command).order_by(RUNS.c.started_at.desc()).limit(1)
+    )
+    row = conn.execute(query).mappings().first()
+    return dict(row) if row else None

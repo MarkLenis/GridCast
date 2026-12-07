@@ -11,3 +11,4 @@ dist/
 /data/
 /models/
 /mlruns/
+.data/

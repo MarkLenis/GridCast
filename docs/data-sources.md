@@ -19,10 +19,22 @@ Findings:
 - Week-ahead values for tomorrow are present in `ods002` (96/96 intervals) long before 09:00.
 - DST days have 92 (2026-03-29) and 100 (2026-10-25) intervals in `ods001`, as the contract expects.
 - Yesterday is complete in `ods001` (96/96, no nulls) by the evening.
-- **Open:** `ods002` does not contain yesterday, so at 09:00 the cutoff data must come from `ods001`.
-  Whether `ods001` already holds all of yesterday at 08:00 UTC depends on its refresh schedule.
-  `gridcast probe` at 09:00 Brussels answers this (`elia_history_complete`). If it fails,
-  the issue time moves later or the daily run reads yesterday from `ods002` before midnight.
+- `ods002` does not contain yesterday, so at 09:00 the cutoff data must come from elsewhere.
+  `ods001` is refreshed in one daily batch: dataset metadata shows `data_processed`
+  09:48 UTC with measurements up to 09:00 UTC that day. At 09:00 Brussels it therefore
+  still ends around 09:00 UTC of the day before.
+  **Resolution:** the `daily` workflow ingests `ods002` at 23:30 Brussels, keeping all of
+  today except the last ~45 minutes (its measurement lag). The last 3-5 intervals of
+  yesterday arrive with the ods001 batch, picked up by the 10:30 UTC run. Features that
+  need all of yesterday at 09:00 have to tolerate that tail; the naive baseline does not
+  need it.
+- Measured history has 7 missing intervals in 2015-2026 (4 on 2021-10-31 00:00-01:00 UTC,
+  single ones on 2023-08-10, 2023-08-11, 2023-09-11). Validation allows gaps of up to
+  8 intervals; affected days count as incomplete and are not scored.
+- `weekaheadforecast` is null for 2023-08-09 22:00 to 2023-08-11 21:45 UTC.
+- `mostrecentforecast` has one outlier (846 MW) and one interval outside its own band;
+  validation checks band order only for the day-ahead forecast.
+- Full history as one Parquet file: `/exports/parquet` on `ods001` (22 MB, 419k rows).
 
 ## Open-Meteo
 

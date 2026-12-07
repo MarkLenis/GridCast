@@ -1,9 +1,10 @@
 """Runtime configuration, read from GRIDCAST_* environment variables."""
 
+from datetime import date
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import HttpUrl
+from pydantic import HttpUrl, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,7 +23,43 @@ class Settings(BaseSettings):
     weather_latitude: float = 50.85
     weather_longitude: float = 4.35
 
-    http_timeout_seconds: float = 30.0
+    http_timeout_seconds: float = 60.0
+
+    # Storage: PostgreSQL for validated data, a raw store for source responses as received.
+    # The raw store is a local path or https://<account>.blob.core.windows.net/<container>.
+    database_url: SecretStr = SecretStr("postgresql+psycopg://gridcast:gridcast@localhost/gridcast")
+    raw_store_url: str = ".data/raw"
+
+    # Ingestion: an empty database is filled from history_start in chunks;
+    # afterwards each run re-reads the last days of history.
+    history_start: date = date(2015, 1, 1)
+    ingest_lookback_days: int = 3
+    ingest_chunk_days: int = 366
+
+    # Validation bounds in MW for measured load and Elia forecasts.
+    load_min_mw: float = 3_000.0
+    load_max_mw: float = 20_000.0
+    forecast_max_mw: float = 25_000.0
+    # Elia history has a few short holes (e.g. 4 intervals on 2021-10-31); longer gaps fail.
+    max_load_gap_intervals: int = 8
+
+    # Weather forecasts archived daily for model v2.
+    weather_variables: tuple[str, ...] = (
+        "temperature_2m",
+        "apparent_temperature",
+        "relative_humidity_2m",
+        "cloud_cover",
+        "shortwave_radiation",
+        "wind_speed_10m",
+        "precipitation",
+    )
+    weather_forecast_days: int = 3
+
+    # Naive baseline: P10/P90 from residuals of the weekly lag over this window.
+    naive_band_days: int = 28
+
+    # Watchdog: newest stored measurement may lag the data cutoff by at most this.
+    watchdog_max_load_lag_minutes: int = 120
 
     # Modeling: training window, backtest and promotion gate. Starting values,
     # to be revisited after the first backtests.

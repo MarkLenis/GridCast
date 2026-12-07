@@ -15,3 +15,7 @@ class ContractViolationError(GridcastError):
 
 class InsufficientDataError(GridcastError):
     """Not enough history to train, backtest or forecast."""
+
+
+class DataValidationError(GridcastError):
+    """A data slice failed validation and was not stored."""

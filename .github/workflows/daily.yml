@@ -1,0 +1,71 @@
+name: daily
+
+# Morning: full cycle ahead of the 09:00 Brussels issue time.
+# Midday: after Elia's ods001 batch (~09:50 UTC) completes yesterday; scores it.
+# Evening: ingest only, to keep today's ods002 measurements before local midnight
+# (23:30 Brussels; one of the two slots matches CET, the other CEST).
+on:
+  schedule:
+    - cron: "15 6 * * *"
+    - cron: "30 10 * * *"
+    - cron: "30 21 * * *"
+    - cron: "30 22 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: daily
+  cancel-in-progress: false
+
+env:
+  GRIDCAST_DATABASE_URL: ${{ secrets.GRIDCAST_DATABASE_URL }}
+  GRIDCAST_RAW_STORE_URL: ${{ vars.GRIDCAST_RAW_STORE_URL || '.data/raw' }}
+  AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+  AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+  AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+  AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+  POSTGRES_SERVER: ${{ vars.POSTGRES_SERVER }}
+  FULL: ${{ github.event_name == 'workflow_dispatch' || github.event.schedule == '15 6 * * *' || github.event.schedule == '30 10 * * *' }}
+
+jobs:
+  cycle:
+    # Scheduled runs start once the Azure side exists and DAILY_ENABLED is set.
+    if: vars.DAILY_ENABLED == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/gridcast-env
+      - name: Migrate
+        run: uv run gridcast db upgrade
+      - name: Ingest Elia
+        run: uv run gridcast ingest
+      - name: Archive weather forecast
+        if: ${{ !cancelled() && env.FULL == 'true' }}
+        run: uv run gridcast weather
+      - name: Naive forecast for tomorrow
+        if: ${{ !cancelled() && env.FULL == 'true' }}
+        run: uv run gridcast naive
+      - name: Evaluate past days
+        if: ${{ !cancelled() && env.FULL == 'true' }}
+        run: uv run gridcast evaluate
+      - name: Report
+        if: ${{ !cancelled() }}
+        run: uv run gridcast report >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep raw responses
+        if: ${{ !cancelled() && vars.GRIDCAST_RAW_STORE_URL == '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: raw-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .data/raw
+          if-no-files-found: ignore
+          retention-days: 90
+      - name: Close firewall
+        if: ${{ always() && env.POSTGRES_SERVER != '' }}
+        run: >
+          az postgres flexible-server firewall-rule delete --yes
+          --resource-group "$AZURE_RESOURCE_GROUP" --name "$POSTGRES_SERVER"
+          --rule-name "gh-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
