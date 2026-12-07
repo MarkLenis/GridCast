@@ -9,8 +9,9 @@ param location string = resourceGroup().location
 @maxLength(10)
 param prefix string = 'gridcast'
 
-@description('GitHub repository allowed to sign in through OIDC, as owner/name.')
-param githubRepo string = 'MarkLenis/GridCast'
+// Repositories created after July 2026 get immutable OIDC subjects: owner@ownerId/name@repoId.
+@description('GitHub repository allowed to sign in through OIDC, as it appears in the token subject.')
+param githubRepo string = 'MarkLenis@65074181/GridCast@1487414847'
 
 @description('GitHub environment allowed to sign in besides the main branch.')
 param githubEnvironment string = 'azure'

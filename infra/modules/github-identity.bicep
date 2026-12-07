@@ -2,7 +2,7 @@
 param location string
 param name string
 param tags object
-@description('GitHub repository as owner/name.')
+@description('GitHub repository as it appears in the OIDC subject, e.g. owner@ownerId/name@repoId.')
 param githubRepo string
 @description('Deployment environment allowed besides the main branch.')
 param githubEnvironment string
