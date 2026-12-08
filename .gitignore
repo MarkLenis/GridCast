@@ -12,3 +12,6 @@ dist/
 /models/
 /mlruns/
 .data/
+
+# Written by the deploy workflow and the kind test
+/k8s/secrets.env

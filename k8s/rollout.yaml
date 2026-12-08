@@ -1,0 +1,119 @@
+# The API as an Argo Rollout: on every change of the pod template (image, model, secret)
+# one canary pod joins the two stable ones, the analysis checks it, then it takes over.
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: gridcast-api
+spec:
+  replicas: 2
+  revisionHistoryLimit: 3
+  # A canary that never gets ready (broken model, crash loop) is aborted, not left half-way.
+  progressDeadlineSeconds: 600
+  progressDeadlineAbort: true
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: gridcast-api
+  strategy:
+    canary:
+      canaryService: gridcast-api-canary
+      stableService: gridcast-api-stable
+      maxSurge: 1
+      maxUnavailable: 0
+      steps:
+        - setWeight: 50
+        - analysis:
+            templates:
+              - templateName: gridcast-smoke
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: gridcast-api
+    spec:
+      automountServiceAccountToken: false
+      # Service links would set GRIDCAST_API_PORT=tcp://... for the Service gridcast-api,
+      # which collides with the GRIDCAST_API_PORT setting.
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      # One pod per node where possible, counted per version so a canary does not skew it.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: gridcast-api
+          matchLabelKeys:
+            - rollouts-pod-template-hash
+      containers:
+        - name: api
+          image: gridcast
+          imagePullPolicy: IfNotPresent
+          args: [serve]
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: GRIDCAST_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: gridcast-api
+                  key: database-url
+            - name: GRIDCAST_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: gridcast-api
+                  key: api-key
+                  optional: true
+          # Ready means the baked-in model loaded and passed a trial forecast; the
+          # database is not part of it, because the API answers through fallbacks without it.
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 5
+            failureThreshold: 2
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          # Let the endpoint removal reach kube-proxy before uvicorn stops accepting.
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
+          # Measured with the 10-year v1 model: 150 MiB idle, 175 MiB peak under
+          # 8 concurrent clients. Two B2s nodes have about 3 GiB allocatable each.
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 384Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi

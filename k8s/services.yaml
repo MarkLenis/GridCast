@@ -1,0 +1,41 @@
+# Public entry point: every API pod, stable and canary alike, so during a canary
+# the public traffic splits by replica count. No ingress and no TLS (k8s/README.md).
+apiVersion: v1
+kind: Service
+metadata:
+  name: gridcast-api
+spec:
+  type: LoadBalancer
+  selector:
+    app.kubernetes.io/name: gridcast-api
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+# Argo Rollouts adds the stable pod-template hash to this selector.
+apiVersion: v1
+kind: Service
+metadata:
+  name: gridcast-api-stable
+spec:
+  selector:
+    app.kubernetes.io/name: gridcast-api
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+# Argo Rollouts adds the canary pod-template hash to this selector, so the analysis
+# job reaches only canary pods instead of whatever kube-proxy picks behind one Service.
+apiVersion: v1
+kind: Service
+metadata:
+  name: gridcast-api-canary
+spec:
+  selector:
+    app.kubernetes.io/name: gridcast-api
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

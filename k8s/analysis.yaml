@@ -1,0 +1,69 @@
+# Canary check: `gridcast smoke` from the canary's own image against the canary Service,
+# three times 20 s apart. It fails if the canary serves another model than the one baked
+# into the image, breaks the forecast contract, or answers worse than the stable pods
+# (e.g. a fallback or 503 where stable serves the model). Any failure aborts the rollout.
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: gridcast-smoke
+spec:
+  metrics:
+    - name: smoke
+      count: 3
+      interval: 20s
+      failureLimit: 0
+      provider:
+        job:
+          spec:
+            backoffLimit: 0
+            activeDeadlineSeconds: 180
+            template:
+              metadata:
+                labels:
+                  app.kubernetes.io/name: gridcast-smoke
+              spec:
+                restartPolicy: Never
+                automountServiceAccountToken: false
+                enableServiceLinks: false
+                securityContext:
+                  runAsNonRoot: true
+                  runAsUser: 10001
+                  runAsGroup: 10001
+                  seccompProfile:
+                    type: RuntimeDefault
+                containers:
+                  - name: smoke
+                    image: gridcast
+                    imagePullPolicy: IfNotPresent
+                    args:
+                      - smoke
+                      - http://gridcast-api-canary
+                      - --baseline
+                      - http://gridcast-api-stable
+                    env:
+                      - name: GRIDCAST_API_KEY
+                        valueFrom:
+                          secretKeyRef:
+                            name: gridcast-api
+                            key: api-key
+                            optional: true
+                    # Measured: 180 MiB peak (the CLI imports the whole package).
+                    resources:
+                      requests:
+                        cpu: 50m
+                        memory: 192Mi
+                      limits:
+                        cpu: 500m
+                        memory: 256Mi
+                    securityContext:
+                      allowPrivilegeEscalation: false
+                      readOnlyRootFilesystem: true
+                      capabilities:
+                        drop: [ALL]
+                    volumeMounts:
+                      - name: tmp
+                        mountPath: /tmp
+                volumes:
+                  - name: tmp
+                    emptyDir:
+                      sizeLimit: 16Mi

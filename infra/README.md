@@ -24,7 +24,7 @@ Pay-as-you-go prices for Switzerland North (Azure Retail Prices API, December 20
 | PostgreSQL B1ms + 32 GB | about 19 EUR/month | 750 h, 32 GB storage, 32 GB backup, 12 months |
 | Registry Standard (Basic) | 0.61 (0.15) EUR/day | One Standard registry, 100 GB, 12 months |
 | AKS nodes, 2 x B2s | 2.3 EUR/day while running | Control plane only (free tier) |
-| AKS stopped | public IP, about 0.11 EUR/day | No |
+| AKS stopped | public IP, about 0.11 EUR/day; the API's LoadBalancer IP about as much again | No |
 | ML compute DS2 v2 | 0.14 EUR/h while a job runs | No |
 | Static Web App Free | 0 | Free plan, 100 GB bandwidth a month |
 
@@ -109,6 +109,9 @@ az aks start --resource-group rg-gridcast --name aks-gridcast
 
 The cluster has no ingress: the API is exposed as a Service of type LoadBalancer.
 Redeploying with `GRIDCAST_DEPLOY_AKS` unset leaves an existing cluster alone.
+The `deploy` workflow installs Argo Rollouts and the API; after `az aks start`, run it
+again to finish a rollout that was pending while the cluster was stopped
+([`k8s/README.md`](../k8s/README.md)).
 
 ## Site
 

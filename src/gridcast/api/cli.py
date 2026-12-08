@@ -1,4 +1,4 @@
-"""`gridcast serve`: run the API with uvicorn."""
+"""`gridcast serve` runs the API with uvicorn; `gridcast smoke` checks a running one."""
 
 import argparse
 import json
@@ -9,6 +9,7 @@ from typing import Any
 import uvicorn
 from fastapi import FastAPI
 
+from gridcast.api import smoke
 from gridcast.api.app import create_app
 from gridcast.api.chain import ForecastService
 from gridcast.api.export import export
@@ -82,3 +83,5 @@ def register(commands: Any) -> None:
     openapi = commands.add_parser("openapi", help="print the API's OpenAPI schema")
     openapi.add_argument("--out", type=Path, help="write to this file instead")
     openapi.set_defaults(handler=_openapi)
+
+    smoke.register(commands)

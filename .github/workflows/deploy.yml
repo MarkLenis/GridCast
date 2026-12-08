@@ -1,0 +1,209 @@
+name: deploy
+
+# Image with the served model baked in -> ACR -> AKS through the Argo Rollouts canary
+# (k8s/README.md). Runs after a green ci on main once DEPLOY_ENABLED=true, and on demand.
+# A stopped cluster leaves the rollout pending: the image is pushed, nothing else changes;
+# run the workflow again after `az aks start`.
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Model version in the Azure ML registry (empty = champion, else newest)
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  GRIDCAST_DATABASE_URL: ${{ secrets.GRIDCAST_DATABASE_URL }}
+  GRIDCAST_API_KEY: ${{ secrets.GRIDCAST_API_KEY }}
+  AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+  AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+  AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+  AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+  AZURE_ML_WORKSPACE: ${{ vars.AZURE_ML_WORKSPACE || 'mlw-gridcast' }}
+  AKS_CLUSTER: ${{ vars.AKS_CLUSTER || 'aks-gridcast' }}
+  MODEL_NAME: gridcast
+  IMAGE_NAME: gridcast
+  ROLLOUT: gridcast-api
+  NAMESPACE: gridcast
+
+jobs:
+  deploy:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (vars.DEPLOY_ENABLED == 'true' && github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    # Federated credential `environment:azure`, as in train.
+    environment: azure
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: ./.github/actions/gridcast-env
+      - uses: ./.github/actions/k8s-tools
+
+      - name: Registry
+        run: |
+          acr=$(az acr list --resource-group "$AZURE_RESOURCE_GROUP" --query '[0].name' -o tsv)
+          echo "ACR_NAME=$acr" >> "$GITHUB_ENV"
+          echo "REGISTRY=$(az acr show --name "$acr" --query loginServer -o tsv)" >> "$GITHUB_ENV"
+          az acr login --name "$acr"
+
+      # The served model: the input version, else the champion, else the newest version
+      # (the gate's reference rule). Without Azure ML the newest image's model is reused.
+      - name: Model
+        id: model
+        env:
+          REQUESTED: ${{ inputs.model }}
+        run: |
+          mkdir -p models/serving .data
+          from_image() {
+            echo "::warning::$1; reusing the model of the newest $IMAGE_NAME image"
+            tag=$(az acr repository show-tags --name "$ACR_NAME" --repository "$IMAGE_NAME" \
+              --orderby time_desc --top 1 -o tsv 2> /dev/null || true)
+            if [ -z "$tag" ]; then
+              echo "::error::$1, and no earlier image to take the model from"
+              exit 1
+            fi
+            image="$REGISTRY/$IMAGE_NAME:$tag"
+            docker pull -q "$image"
+            container=$(docker create "$image")
+            docker cp "$container:/app/model/." models/serving/
+            docker rm "$container" > /dev/null
+            version=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$image" \
+              | sed -n 's/^GRIDCAST_MODEL_VERSION=//p')
+            echo "source=image \`$tag\` ($1)" >> "$GITHUB_OUTPUT"
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+          az extension add --name ml --upgrade --yes --only-show-errors
+          az configure --defaults group="$AZURE_RESOURCE_GROUP" workspace="$AZURE_ML_WORKSPACE"
+          version="$REQUESTED"
+          if [ -z "$version" ]; then
+            models=$(az ml model list --name "$MODEL_NAME" -o json --only-show-errors) \
+              || from_image "Azure ML registry unreachable"
+            reference=$(echo "$models" | uv run gridcast pipeline reference)
+            [ -n "$reference" ] || from_image "no model registered"
+            version="${reference##*:}"
+          fi
+          az ml model download --name "$MODEL_NAME" --version "$version" \
+            --download-path .data/model --only-show-errors \
+            || from_image "download of $MODEL_NAME:$version failed"
+          cp -r "$(dirname "$(find .data/model -name model.json | head -n 1)")/." models/serving/
+          echo "source=Azure ML registry" >> "$GITHUB_OUTPUT"
+          echo "version=$MODEL_NAME:$version" >> "$GITHUB_OUTPUT"
+
+      # One tag per commit and model; an existing tag is not rebuilt.
+      - name: Image
+        id: image
+        env:
+          MODEL_VERSION: ${{ steps.model.outputs.version }}
+        run: |
+          test -f models/serving/model.json
+          commit=$(git rev-parse HEAD)
+          tag="${commit::12}-m$(echo "${MODEL_VERSION##*:}" | tr -c 'A-Za-z0-9_.\n-' '-')"
+          image="$REGISTRY/$IMAGE_NAME:$tag"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          if az acr repository show --name "$ACR_NAME" --image "$IMAGE_NAME:$tag" > /dev/null 2>&1; then
+            echo "$image exists"
+            exit 0
+          fi
+          docker build --build-arg MODEL_VERSION="$MODEL_VERSION" \
+            --label org.opencontainers.image.revision="$commit" -t "$image" .
+          docker push "$image"
+
+      - name: Cluster
+        id: cluster
+        run: |
+          state=$(az aks show --resource-group "$AZURE_RESOURCE_GROUP" --name "$AKS_CLUSTER" \
+            --query powerState.code -o tsv 2> /dev/null || echo absent)
+          echo "state=$state" >> "$GITHUB_OUTPUT"
+          if [ "$state" != Running ]; then
+            echo "::warning::AKS $AKS_CLUSTER is $state: image pushed, rollout pending."
+            exit 0
+          fi
+          az aks get-credentials --resource-group "$AZURE_RESOURCE_GROUP" --name "$AKS_CLUSTER" \
+            --overwrite-existing --only-show-errors
+
+      - name: Migrate
+        if: steps.cluster.outputs.state == 'Running'
+        run: uv run gridcast db upgrade
+
+      - name: Argo Rollouts
+        if: steps.cluster.outputs.state == 'Running'
+        run: |
+          kubectl create namespace argo-rollouts --dry-run=client -o yaml | kubectl apply -f -
+          kubectl apply -n argo-rollouts --server-side --force-conflicts \
+            -f "https://github.com/argoproj/argo-rollouts/releases/download/$ARGO_ROLLOUTS_VERSION/install.yaml"
+          kubectl rollout status -n argo-rollouts deployment/argo-rollouts --timeout 5m
+
+      # A changed image or secret starts the canary; the analysis decides (k8s/analysis.yaml).
+      - name: Roll out
+        if: steps.cluster.outputs.state == 'Running'
+        env:
+          IMAGE: ${{ steps.image.outputs.image }}
+        run: |
+          {
+            echo "database-url=$GRIDCAST_DATABASE_URL"
+            if [ -n "$GRIDCAST_API_KEY" ]; then echo "api-key=$GRIDCAST_API_KEY"; fi
+          } > k8s/secrets.env
+          (cd k8s && kustomize edit set image "gridcast=$IMAGE")
+          kustomize build k8s | kubectl apply -f -
+          kubectl argo rollouts status "$ROLLOUT" -n "$NAMESPACE" --timeout 15m
+
+      - name: Check from outside
+        id: public
+        if: steps.cluster.outputs.state == 'Running'
+        env:
+          MODEL_VERSION: ${{ steps.model.outputs.version }}
+        run: |
+          for _ in $(seq 60); do
+            ip=$(kubectl get service gridcast-api -n "$NAMESPACE" \
+              -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
+            [ -n "$ip" ] && break
+            sleep 5
+          done
+          echo "url=http://$ip" >> "$GITHUB_OUTPUT"
+          uv run gridcast smoke "http://$ip" --expect-version "$MODEL_VERSION" \
+            --model-dir models/serving
+
+      - name: Rollout state
+        if: always() && steps.cluster.outputs.state == 'Running'
+        run: kubectl argo rollouts get rollout "$ROLLOUT" -n "$NAMESPACE" || true
+
+      - name: Summary
+        if: always()
+        env:
+          IMAGE: ${{ steps.image.outputs.image }}
+          MODEL: ${{ steps.model.outputs.version }}
+          SOURCE: ${{ steps.model.outputs.source }}
+          STATE: ${{ steps.cluster.outputs.state }}
+          URL: ${{ steps.public.outputs.url }}
+        run: |
+          {
+            echo "### Deploy"
+            echo
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Image | \`${IMAGE:-none}\` |"
+            echo "| Model | \`${MODEL:-none}\` from ${SOURCE:-nowhere} |"
+            echo "| Cluster | ${STATE:-unknown} |"
+            if [ "$STATE" = Running ]; then
+              echo "| API | ${URL:-no address} |"
+            else
+              echo "| Rollout | pending: start the cluster and run deploy again |"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
