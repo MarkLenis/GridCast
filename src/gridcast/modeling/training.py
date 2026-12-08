@@ -10,6 +10,7 @@ from gridcast.domain.contract import ForecastRun, QuantileForecast, check_foreca
 from gridcast.domain.features import (
     FRESHEST_LAG,
     LOAD_FEATURES,
+    WEATHER_FEATURES,
     WEEKDAY_LAGS,
     build_features,
     load_cutoff,
@@ -28,7 +29,9 @@ def date_range(first: date, last: date) -> list[date]:
     return [first + timedelta(days=i) for i in range((last - first).days + 1)]
 
 
-def training_set(load: pd.Series, last_day: date, years: int) -> tuple[pd.DataFrame, pd.Series]:
+def training_set(
+    load: pd.Series, last_day: date, years: int, weather: pd.DataFrame | None = None
+) -> tuple[pd.DataFrame, pd.Series]:
     """Features and target for target days up to `last_day`, at most `years` back."""
     known = load.dropna()
     if known.empty:
@@ -37,18 +40,24 @@ def training_set(load: pd.Series, last_day: date, years: int) -> tuple[pd.DataFr
     first = max(earliest, last_day - timedelta(days=years * DAYS_PER_YEAR))
     if first > last_day:
         raise InsufficientDataError(f"no training days up to {last_day}")
-    features = build_features(load, date_range(first, last_day))
+    features = build_features(load, date_range(first, last_day), weather)
     target = load.reindex(features.index)
     labelled = target.notna().to_numpy()
     return features[labelled], target[labelled]
 
 
-def train(load: pd.Series, last_day: date, years: int, config: TrainConfig) -> QuantileModel:
+def train(
+    load: pd.Series,
+    last_day: date,
+    years: int,
+    config: TrainConfig,
+    weather: pd.DataFrame | None = None,
+) -> QuantileModel:
     """Fit on all but the last `calibration_days`, then calibrate the interval on them.
 
     With `config.refit` the boosters are then fitted again on all days, keeping the margin.
     """
-    features, target = training_set(load, last_day, years)
+    features, target = training_set(load, last_day, years, weather)
     split = ForecastRun(last_day - timedelta(days=config.calibration_days - 1)).intervals[0]
     fitted = pd.DatetimeIndex(features.index) < pd.Timestamp(split)
     if fitted.all() or not fitted.any():
@@ -75,15 +84,21 @@ def results_frame(
 
 
 _history: pd.DataFrame | None = None  # set in each backtest worker process
+_weather: pd.DataFrame | None = None
 
 
-def _set_history(history: pd.DataFrame) -> None:
-    global _history
-    _history = history
+def _set_inputs(history: pd.DataFrame, weather: pd.DataFrame | None) -> None:
+    global _history, _weather
+    _history, _weather = history, weather
 
 
 def backtest_block(
-    history: pd.DataFrame, start: date, days: int, years: int, config: TrainConfig
+    history: pd.DataFrame,
+    start: date,
+    days: int,
+    years: int,
+    config: TrainConfig,
+    weather: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
     """Train once for the run of `start`, then forecast `days` days from `start`.
 
@@ -92,14 +107,14 @@ def backtest_block(
     """
     load = history[LOAD]
     known = load[pd.DatetimeIndex(load.index) < pd.Timestamp(load_cutoff(start))]
-    model = train(known, start - timedelta(days=FRESHEST_LAG), years, config)
-    features = build_features(load, date_range(start, start + timedelta(days=days - 1)))
+    model = train(known, start - timedelta(days=FRESHEST_LAG), years, config, weather)
+    features = build_features(load, date_range(start, start + timedelta(days=days - 1)), weather)
     return results_frame(history, features, model.predict(features))
 
 
 def _worker_block(start: date, days: int, years: int, config: TrainConfig) -> pd.DataFrame:
     assert _history is not None
-    return backtest_block(_history, start, days, years, config)
+    return backtest_block(_history, start, days, years, config, _weather)
 
 
 def backtest(
@@ -111,6 +126,7 @@ def backtest(
     config: TrainConfig,
     retrain_every: int = 1,
     workers: int = 1,
+    weather: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
     """Rolling origin over `weeks` weeks ending on `end`: retrain every `retrain_every` weeks.
 
@@ -130,11 +146,11 @@ def backtest(
         for week in range(0, weeks, retrain_every)
     ]
     if workers == 1 or len(blocks) == 1:
-        return pd.concat([backtest_block(history, *block) for block in blocks])
+        return pd.concat([backtest_block(history, *block, weather) for block in blocks])
     # spawn, not fork: LightGBM's OpenMP runtime does not survive a fork
     context = multiprocessing.get_context("spawn")
     with ProcessPoolExecutor(
-        min(workers, len(blocks)), context, initializer=_set_history, initargs=(history,)
+        min(workers, len(blocks)), context, initializer=_set_inputs, initargs=(history, weather)
     ) as pool:
         return pd.concat(pool.map(_worker_block, *zip(*blocks, strict=True)))
 
@@ -146,10 +162,15 @@ def to_quantile_forecasts(quantiles: pd.DataFrame) -> list[QuantileForecast]:
     ]
 
 
-def forecast_day(model: QuantileModel, load: pd.Series, target_day: date) -> list[QuantileForecast]:
-    """Forecast one target day under the contract; refuses when the lags are missing."""
-    features = build_features(load, [target_day])
-    used = [name for name in LOAD_FEATURES if name in model.features]
+def forecast_day(
+    model: QuantileModel,
+    load: pd.Series,
+    target_day: date,
+    weather: pd.DataFrame | None = None,
+) -> list[QuantileForecast]:
+    """Forecast one target day under the contract; refuses when lags or weather are missing."""
+    features = build_features(load, [target_day], weather)
+    used = [name for name in LOAD_FEATURES + WEATHER_FEATURES if name in model.features]
     if empty := [name for name in used if features[name].isna().all()]:
         raise InsufficientDataError(f"no data for {empty} on {target_day}")
     rows = to_quantile_forecasts(model.predict(features))

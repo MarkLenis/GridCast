@@ -1,12 +1,15 @@
-"""Daily archive of Open-Meteo forecasts, so model v2 can train on what was known."""
+"""Daily weather steps: the raw Open-Meteo forecast archive and national day-ahead weather."""
 
 import json
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
+import httpx
 from sqlalchemy import Connection
 
+from gridcast.data.weather_history import LEAD_SUFFIX, weather_frame
 from gridcast.domain.contract import local_date
+from gridcast.domain.weather import POINTS, VARIABLES, national
 from gridcast.errors import SourceUnavailableError
 from gridcast.settings import Settings
 from gridcast.sources.open_meteo import OpenMeteoClient, Series
@@ -67,3 +70,42 @@ def archive_weather(
     rows = repository.insert_weather(conn, weather_rows(series, variables, now))
     conn.commit()
     return WeatherResult(issued_on.isoformat(), rows, raw_uri, skipped=False)
+
+
+@dataclass(frozen=True)
+class DayAheadResult:
+    first: str
+    last: str
+    rows: int
+    raw_uri: str | None
+
+
+def archive_day_ahead(
+    settings: Settings,
+    conn: Connection,
+    http: httpx.Client,
+    store: RawStore,
+    now: datetime,
+) -> DayAheadResult:
+    """Store national day-ahead weather from the recent past to tomorrow; first fetch wins.
+
+    The same source and averaging as `gridcast weather-history`, so serving sees the
+    weather the model was trained on. Run before the issue time: tomorrow's hours
+    fetched later are not used for tomorrow.
+    """
+    today = local_date(now)
+    start = today - timedelta(days=settings.weather_day_ahead_past_days)
+    end = today + timedelta(days=1)
+    variables = [f"{name}{LEAD_SUFFIX}" for name in VARIABLES]
+    url = str(settings.open_meteo_previous_runs_url)
+    raw: dict[str, Series] = {}
+    points = {}
+    for name, (latitude, longitude, _) in POINTS.items():
+        raw[name] = OpenMeteoClient(http, latitude, longitude).hourly(url, variables, start, end)
+        points[name] = weather_frame(raw[name])
+    hourly = national(points)
+    payload = {"fetched_at": now.isoformat(), "points": raw}
+    raw_uri = store.put(raw_key("open-meteo/day-ahead", now), json.dumps(payload).encode())
+    rows = repository.insert_day_ahead_weather(conn, hourly, now)
+    conn.commit()
+    return DayAheadResult(start.isoformat(), end.isoformat(), rows, raw_uri)

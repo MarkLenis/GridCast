@@ -13,6 +13,7 @@ from sqlalchemy.sql.dml import ReturningInsert
 from gridcast.data.frames import VALUE_COLUMNS
 from gridcast.domain.contract import QuantileForecast
 from gridcast.storage.models import (
+    DayAheadWeather,
     Forecast,
     ForecastScore,
     GridLoad,
@@ -24,6 +25,7 @@ LOAD = cast(Table, GridLoad.__table__)
 FORECASTS = cast(Table, Forecast.__table__)
 SCORES = cast(Table, ForecastScore.__table__)
 WEATHER = cast(Table, WeatherForecast.__table__)
+DAY_AHEAD = cast(Table, DayAheadWeather.__table__)
 RUNS = cast(Table, PipelineRun.__table__)
 
 
@@ -202,6 +204,42 @@ def insert_weather(conn: Connection, rows: Sequence[dict[str, Any]]) -> int:
         return 0
     stmt = insert(WEATHER).on_conflict_do_nothing().returning(WEATHER.c.variable)
     return len(conn.execute(stmt, list(rows)).all())
+
+
+def insert_day_ahead_weather(conn: Connection, hourly: pd.DataFrame, fetched_at: datetime) -> int:
+    """Keep the first value of each hour and variable; a later fetch only fills a null."""
+    rows = [
+        {
+            "valid_at": stamp.to_pydatetime(),
+            "variable": variable,
+            "value": _none_if_nan(value),
+            "fetched_at": fetched_at,
+        }
+        for stamp, values in zip(
+            pd.DatetimeIndex(hourly.index), hourly.to_dict("records"), strict=True
+        )
+        for variable, value in values.items()
+    ]
+    if not rows:
+        return 0
+    stmt = insert(DAY_AHEAD)
+    upsert = stmt.on_conflict_do_update(
+        index_elements=[DAY_AHEAD.c.valid_at, DAY_AHEAD.c.variable],
+        set_={"value": stmt.excluded.value, "fetched_at": stmt.excluded.fetched_at},
+        where=and_(DAY_AHEAD.c.value.is_(None), stmt.excluded.value.is_not(None)),
+    ).returning(DAY_AHEAD.c.variable)
+    return len(conn.execute(upsert, rows).all())
+
+
+def read_day_ahead_weather(conn: Connection, start: datetime, end: datetime) -> pd.DataFrame:
+    """Rows with `start <= valid_at < end`: valid_at, variable, value, fetched_at."""
+    columns = ["valid_at", "variable", "value", "fetched_at"]
+    query = (
+        select(*(DAY_AHEAD.c[column] for column in columns))
+        .where(DAY_AHEAD.c.valid_at >= start, DAY_AHEAD.c.valid_at < end)
+        .order_by(DAY_AHEAD.c.valid_at, DAY_AHEAD.c.variable)
+    )
+    return pd.DataFrame(conn.execute(query).all(), columns=columns)
 
 
 def record_run(conn: Connection, **values: Any) -> None:

@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 
 from gridcast.domain.contract import QUANTILES
-from gridcast.domain.features import FEATURE_SETS
+from gridcast.domain.features import FEATURE_SETS, WEATHER_FEATURES
 from gridcast.domain.metrics import QUANTILE_COLUMNS
 
 METADATA_FILE = "model.json"
@@ -71,6 +71,10 @@ class QuantileModel:
     @property
     def features(self) -> list[str]:
         return list(FEATURE_SETS[self.config.feature_set])
+
+    @property
+    def uses_weather(self) -> bool:
+        return bool(set(self.features) & set(WEATHER_FEATURES))
 
     @classmethod
     def fit(cls, features: pd.DataFrame, target: pd.Series, config: TrainConfig) -> Self:

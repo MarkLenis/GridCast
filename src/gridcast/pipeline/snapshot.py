@@ -4,6 +4,8 @@ One column vocabulary end to end: the snapshot has the `grid_load` columns
 (`interval_start`, `load_mw`, Elia forecasts), whether it comes from PostgreSQL or
 from a raw ods001 export normalised by `data.frames.load_frame`, the function
 ingestion uses. `gridcast backtest` and `gridcast train` read it as is.
+With weather, the day-ahead weather per interval is added as extra columns, so
+the data asset version covers the weather the model was trained on.
 """
 
 import hashlib
@@ -16,7 +18,14 @@ import pandas as pd
 from sqlalchemy import Connection
 
 from gridcast.data.frames import VALUE_COLUMNS, load_frame
-from gridcast.modeling.history import LOAD, TIMESTAMP, last_complete_day, prepare_history, read_raw
+from gridcast.modeling.history import (
+    LOAD,
+    TIMESTAMP,
+    WEATHER_COLUMNS,
+    last_complete_day,
+    prepare_history,
+    read_raw,
+)
 from gridcast.storage import repository
 
 COLUMNS = [TIMESTAMP, *VALUE_COLUMNS]
@@ -51,10 +60,20 @@ def content_digest(frame: pd.DataFrame) -> str:
     return hashlib.sha256(hashed.tobytes()).hexdigest()
 
 
-def write_snapshot(frame: pd.DataFrame, out: Path) -> Snapshot:
+def add_weather(frame: pd.DataFrame, weather: pd.DataFrame) -> pd.DataFrame:
+    """Snapshot rows with day-ahead weather per interval (missing where unknown)."""
+    starts = pd.DatetimeIndex(pd.to_datetime(frame[TIMESTAMP], utc=True))
+    columns = [c for c in WEATHER_COLUMNS if c in weather.columns]
+    aligned = weather[columns].reindex(starts).reset_index(drop=True)
+    return pd.concat([frame.reset_index(drop=True), aligned], axis=1)
+
+
+def write_snapshot(frame: pd.DataFrame, out: Path, weather: pd.DataFrame | None = None) -> Snapshot:
     """Write the snapshot; its version is `<last complete day>-<digest prefix>`."""
     frame = frame.sort_values(TIMESTAMP, ignore_index=True)
     frame[TIMESTAMP] = pd.to_datetime(frame[TIMESTAMP], utc=True).dt.as_unit("ns")
+    if weather is not None:
+        frame = add_weather(frame, weather)
     last_day = last_complete_day(prepare_history(frame)[LOAD])
     digest = content_digest(frame)
     out.parent.mkdir(parents=True, exist_ok=True)

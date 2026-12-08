@@ -10,10 +10,18 @@ from typing import Any
 import pandas as pd
 
 from gridcast import __version__
-from gridcast.domain.features import FEATURE_SETS
+from gridcast.data.weather_history import read_weather
+from gridcast.domain.features import FEATURE_SETS, WEATHER_SETS
 from gridcast.domain.metrics import MODEL, daily_mae, monthly_scores, score_slices
+from gridcast.errors import InsufficientDataError
 from gridcast.modeling.gate import GateRules, evaluate_gate
-from gridcast.modeling.history import LOAD, file_digest, last_complete_day, read_history
+from gridcast.modeling.history import (
+    LOAD,
+    file_digest,
+    history_weather,
+    last_complete_day,
+    read_history,
+)
 from gridcast.modeling.model import TrainConfig
 from gridcast.modeling.training import backtest, train
 from gridcast.settings import Settings, get_settings
@@ -31,9 +39,24 @@ def _write_json(path: Path, document: dict[str, Any]) -> None:
     path.write_text(json.dumps(document, indent=2, default=str) + "\n")
 
 
+def _inputs(
+    args: argparse.Namespace, settings: Settings
+) -> tuple[pd.DataFrame, pd.DataFrame | None]:
+    """History and the weather it carries or `--weather` adds; weather sets need weather."""
+    path: Path = args.history or settings.history_path
+    weather_path: Path | None = args.weather or settings.weather_path
+    history = read_history(path, read_weather(weather_path) if weather_path else None)
+    weather = history_weather(history)
+    if weather is None and args.features in WEATHER_SETS:
+        raise InsufficientDataError(
+            f"feature set {args.features} needs weather: a snapshot with weather or --weather"
+        )
+    return history, weather
+
+
 def _backtest(args: argparse.Namespace) -> int:
     settings = get_settings()
-    history = read_history(args.history or settings.history_path)
+    history, weather = _inputs(args, settings)
     end = args.end or last_complete_day(history[LOAD])
     weeks = args.weeks or settings.backtest_weeks
     retrain_every = args.retrain_every or settings.backtest_retrain_weeks
@@ -46,6 +69,7 @@ def _backtest(args: argparse.Namespace) -> int:
         config=config,
         retrain_every=retrain_every,
         workers=args.workers or settings.backtest_workers,
+        weather=weather,
     )
     scores = score_slices(results)
     monthly = monthly_scores(results)
@@ -73,9 +97,9 @@ def _backtest(args: argparse.Namespace) -> int:
 def _train(args: argparse.Namespace) -> int:
     settings = get_settings()
     path: Path = args.history or settings.history_path
-    history = read_history(path)
+    history, weather = _inputs(args, settings)
     last_day = last_complete_day(history[LOAD])
-    model = train(history[LOAD], last_day, settings.train_years, _config(settings, args))
+    model = train(history[LOAD], last_day, settings.train_years, _config(settings, args), weather)
     model.metadata.update(history_sha256=file_digest(path), gridcast_version=__version__)
     model.save(args.out)
     print(json.dumps({"out": str(args.out), "margin": model.margin, **model.metadata}, default=str))
@@ -107,10 +131,12 @@ def _gate(args: argparse.Namespace) -> int:
 def register(commands: Any) -> None:
     """Add the modeling subcommands to the `gridcast` parser."""
     features = {"choices": sorted(FEATURE_SETS), "default": "v1", "help": "feature set"}
-    history = {"type": Path, "help": "ods001 export (Parquet or CSV)"}
+    history = {"type": Path, "help": "ods001 export or snapshot (Parquet or CSV)"}
+    weather = {"type": Path, "help": "weather history (`gridcast weather-history`)"}
 
     parser = commands.add_parser("backtest", help="rolling-origin backtest over recent weeks")
     parser.add_argument("--history", **history)
+    parser.add_argument("--weather", **weather)
     parser.add_argument("--features", **features)
     parser.add_argument("--weeks", type=int, help="weeks to backtest")
     parser.add_argument("--end", type=date.fromisoformat, help="last target day")
@@ -121,6 +147,7 @@ def register(commands: Any) -> None:
 
     parser = commands.add_parser("train", help="train the final model on all history")
     parser.add_argument("--history", **history)
+    parser.add_argument("--weather", **weather)
     parser.add_argument("--features", **features)
     parser.add_argument("--out", type=Path, default=Path("models/candidate"))
     parser.set_defaults(handler=_train)

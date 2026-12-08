@@ -32,6 +32,7 @@ from gridcast.domain.contract import (
     local_day_bounds,
 )
 from gridcast.domain.features import WEEKDAY_LAGS
+from gridcast.domain.weather import known_at, per_interval
 from gridcast.errors import (
     ContractViolationError,
     GridcastError,
@@ -44,6 +45,7 @@ from gridcast.settings import Settings
 log = logging.getLogger(__name__)
 
 MODEL_SOURCE = "model"
+WEATHER_MARGIN = timedelta(hours=1)  # hours either side of the load window, for interpolation
 # Elia series in order of preference: (model_version, P10, P50, P90 columns of grid_load).
 # Week-ahead has no band, so its interval collapses to P50.
 ELIA_SERIES = (
@@ -166,14 +168,25 @@ class ForecastService:
             raise ForecastUnavailableError(f"no forecast for {run.target_day}: {exc}") from exc
         return self._fallback(run, NAIVE_SOURCE, NAIVE_VERSION, Method.COMPUTED, rows)
 
+    def _window_start(self, run: ForecastRun) -> datetime:
+        """Start of the oldest lag day any step needs."""
+        days = max(max(WEEKDAY_LAGS), self._settings.naive_band_days + 14) + 2
+        return local_day_bounds(run.target_day - timedelta(days=days))[0]
+
     def _history(self, run: ForecastRun) -> pd.DataFrame:
         """Load and Elia forecasts from the oldest lag any step needs to the end of the day."""
-        days = max(max(WEEKDAY_LAGS), self._settings.naive_band_days + 14) + 2
-        start = local_day_bounds(run.target_day - timedelta(days=days))[0]
-        return self.store.load(start, local_day_bounds(run.target_day)[1])
+        return self.store.load(self._window_start(run), local_day_bounds(run.target_day)[1])
+
+    def _weather(self, run: ForecastRun) -> pd.DataFrame:
+        """Day-ahead weather per interval over the load window, as known at the issue time."""
+        start = self._window_start(run) - WEATHER_MARGIN
+        end = local_day_bounds(run.target_day)[1] + WEATHER_MARGIN
+        rows = self.store.day_ahead_weather(start, end)
+        return per_interval(known_at(rows, run.issued_at))
 
     def _compute(self, run: ForecastRun, model: ServingModel, load: pd.DataFrame) -> ServedForecast:
-        rows = forecast_day(model.model, load["load_mw"], run.target_day)
+        weather = self._weather(run) if model.model.uses_weather else None
+        rows = forecast_day(model.model, load["load_mw"], run.target_day, weather)
         issued_at = self._clock()
         # Only a forecast made before its day starts is stored, so scores stay honest.
         if issued_at < run.intervals[0]:

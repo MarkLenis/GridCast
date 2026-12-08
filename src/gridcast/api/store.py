@@ -42,6 +42,11 @@ class Store(Protocol):
         """grid_load values with start <= interval_start < end, indexed by interval_start."""
         ...
 
+    def day_ahead_weather(self, start: datetime, end: datetime) -> pd.DataFrame:
+        """day_ahead_weather rows with start <= valid_at < end (valid_at, variable, value,
+        fetched_at)."""
+        ...
+
     def save_forecast(
         self,
         *,
@@ -113,6 +118,10 @@ class SqlStore:
     def load(self, start: datetime, end: datetime) -> pd.DataFrame:
         with self._connect() as conn:
             return repository.read_load(conn, start, end)
+
+    def day_ahead_weather(self, start: datetime, end: datetime) -> pd.DataFrame:
+        with self._connect() as conn:
+            return repository.read_day_ahead_weather(conn, start, end)
 
     def save_forecast(
         self,

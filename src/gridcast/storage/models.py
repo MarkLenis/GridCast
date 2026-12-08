@@ -113,6 +113,21 @@ class WeatherForecast(Base):
     fetched_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
+class DayAheadWeather(Base):
+    """National day-ahead weather per hour (`domain.weather` names), first fetch kept.
+
+    Filled by the daily `weather` step; a value fetched after its day's issue time
+    is not used for that day.
+    """
+
+    __tablename__ = "day_ahead_weather"
+
+    valid_at: Mapped[datetime] = mapped_column(UtcDateTime, primary_key=True)
+    variable: Mapped[str] = mapped_column(String(32), primary_key=True)
+    value: Mapped[float | None] = mapped_column(Float)
+    fetched_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
 class PipelineRun(Base):
     """One execution of a pipeline command: what ran, how it was triggered, how it ended."""
 

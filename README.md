@@ -15,15 +15,19 @@ Defined in [`src/gridcast/domain/contract.py`](src/gridcast/domain/contract.py).
 ## Model
 
 LightGBM per quantile on calendar and load-lag features, interval calibrated on held-out days.
-Champion feature set `v1`; candidate `v1.1` adds calendar-aware reference days.
-Features, gate rules, the year-long backtest and the improvement experiments: [`docs/model-v1.md`](docs/model-v1.md).
-Step-by-step training with data checks and charts: [`notebooks/model_v1.ipynb`](notebooks/model_v1.ipynb)
-(`uv sync --group notebook`).
+Champion feature set `v1`; candidate `v1.1` adds calendar-aware reference days; candidate `v2`
+adds day-ahead weather forecasts (temperature and more, national average of five points).
+Features, gate rules, the year-long backtest and the improvement experiments: [`docs/model-v1.md`](docs/model-v1.md),
+weather and v2: [`docs/model-v2.md`](docs/model-v2.md).
+Step-by-step training with data checks and charts: [`notebooks/model_v1.ipynb`](notebooks/model_v1.ipynb),
+[`notebooks/model_v2.ipynb`](notebooks/model_v2.ipynb) (`uv sync --group notebook`).
 
 ```
 uv run gridcast backtest --history data/ods001.parquet --workers 4 --out models/backtest/v1
 uv run gridcast gate --candidate models/backtest/v1 [--champion models/backtest/champion]
 uv run gridcast train --history data/ods001.parquet --out models/candidate
+uv run gridcast weather-history --out data/weather.parquet      # weather for v2, cached
+uv run gridcast backtest --weather data/weather.parquet --features v2 --workers 4 --out models/backtest/v2
 ```
 
 ## Training in Azure ML
@@ -78,11 +82,12 @@ Each step is idempotent; a missed or repeated run fills the gap and duplicates n
 ```
 gridcast db upgrade   # Alembic migrations
 gridcast ingest       # Elia ods001 history (all of it into an empty DB) + ods002 today
-gridcast weather      # archive today's Open-Meteo forecast (once per local day)
+gridcast weather      # archive today's Open-Meteo forecast (once per local day) and
+                      # national day-ahead weather to tomorrow (first fetch kept, for v2)
 gridcast naive        # naive baseline for tomorrow: same interval a week ago, P10/P90 from its errors
 gridcast evaluate     # MAE, RMSE, pinball, P10-P90 coverage per day: ours and Elia's forecasts
 gridcast report       # Markdown summary for the GitHub job page
-gridcast watchdog     # exit 1 if tomorrow's forecast, fresh data or today's steps are missing
+gridcast watchdog     # exit 1 if tomorrow's forecast or weather, fresh data or today's steps are missing
 ```
 
 Raw responses go to `GRIDCAST_RAW_STORE_URL` (Blob Storage in Azure) before validation;

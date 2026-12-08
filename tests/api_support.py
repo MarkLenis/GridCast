@@ -53,6 +53,7 @@ class MemoryStore:
         scores: pd.DataFrame | None = None,
     ) -> None:
         self.load_frame = load
+        self.weather_rows = pd.DataFrame(columns=["valid_at", "variable", "value", "fetched_at"])
         self.forecasts = list(forecasts)
         self.score_frame = scores if scores is not None else pd.DataFrame()
         self.saved: list[StoredForecast] = []
@@ -72,6 +73,12 @@ class MemoryStore:
         index = pd.DatetimeIndex(self.load_frame.index)
         mask = np.asarray((index >= pd.Timestamp(start)) & (index < pd.Timestamp(end)))
         return self.load_frame[mask]
+
+    def day_ahead_weather(self, start: datetime, end: datetime) -> pd.DataFrame:
+        self._check()
+        valid_at = pd.to_datetime(self.weather_rows["valid_at"], utc=True)
+        mask = (valid_at >= pd.Timestamp(start)) & (valid_at < pd.Timestamp(end))
+        return self.weather_rows[mask.to_numpy()]
 
     def save_forecast(
         self,

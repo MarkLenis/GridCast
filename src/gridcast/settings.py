@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     open_meteo_previous_runs_url: HttpUrl = HttpUrl(
         "https://previous-runs-api.open-meteo.com/v1/forecast"
     )
+    open_meteo_archive_url: HttpUrl = HttpUrl("https://archive-api.open-meteo.com/v1/archive")
     # Brussels; a single point is enough for a national load proxy.
     weather_latitude: float = 50.85
     weather_longitude: float = 4.35
@@ -54,6 +55,8 @@ class Settings(BaseSettings):
         "precipitation",
     )
     weather_forecast_days: int = 3
+    # Day-ahead weather kept for serving: enough past days for every reference day.
+    weather_day_ahead_past_days: int = 92
 
     # Naive baseline: P10/P90 from residuals of the weekly lag over this window.
     naive_band_days: int = 28
@@ -64,6 +67,7 @@ class Settings(BaseSettings):
     # Modeling: training window, backtest and promotion gate. Starting values,
     # to be revisited after the first backtests.
     history_path: Path = Path("data/ods001.parquet")
+    weather_path: Path | None = None  # weather history Parquet for weather feature sets
     train_years: int = 10
     backtest_weeks: int = 52  # a whole year, so every season is in the gate
     backtest_retrain_weeks: int = 4
