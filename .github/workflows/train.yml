@@ -112,6 +112,7 @@ jobs:
           registry=$(az ml workspace show --query container_registry -o tsv)
           echo "ACR_NAME=${registry##*/}" >> "$GITHUB_ENV"
 
+      # `az ml data create` has no --tags; tags go through --set.
       - name: Register data asset
         if: env.AZURE_CLIENT_ID != '' && env.DRY_RUN != 'true'
         env:
@@ -123,9 +124,9 @@ jobs:
             az ml data create --name "$DATA_NAME" --version "$VERSION" --type uri_file \
               --path .data/history.parquet \
               --description "Elia load history through ${{ steps.snapshot.outputs.last_day }} (ods001 layout)" \
-              --tags source="$SOURCE" last_day="${{ steps.snapshot.outputs.last_day }}" \
-                     weather="${{ steps.weather.outcome == 'success' }}" \
-                     sha256="${{ steps.snapshot.outputs.sha256 }}" commit="$GITHUB_SHA" \
+              --set tags.source="$SOURCE" tags.last_day="${{ steps.snapshot.outputs.last_day }}" \
+                    tags.weather="${{ steps.weather.outcome == 'success' }}" \
+                    tags.sha256="${{ steps.snapshot.outputs.sha256 }}" tags.commit="$GITHUB_SHA" \
               --output none
           fi
 
