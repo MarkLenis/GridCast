@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { dayOption } from "../lib/charts";
 import { type Forecast, type Windows, paths } from "../lib/data";
 import { ready, useData } from "../lib/site";
@@ -7,7 +7,7 @@ import { EChart } from "./EChart";
 import { Blueprint, Check } from "./ui";
 
 /** Tomorrow's forecast with its band, the window to charge and the one to avoid. */
-export function DayChart({ forecast, windows, compact, dateLabel }: { forecast: Forecast; windows: Windows | null; compact: boolean; dateLabel?: string }) {
+export function DayChart({ forecast, windows, compact, dateLabel, footer }: { forecast: Forecast; windows: Windows | null; compact: boolean; dateLabel?: string; footer?: ReactNode }) {
   const [compare, setCompare] = useState(false);
   const canCompare = !forecast.degraded;
   const eliaData = useData<Forecast>(compare && canCompare ? paths.elia : null);
@@ -20,7 +20,7 @@ export function DayChart({ forecast, windows, compact, dateLabel }: { forecast: 
   const stroke = forecast.degraded ? "var(--color-neutral-700)" : "var(--color-accent-700)";
   const band = forecast.degraded ? "var(--color-neutral-600)" : "var(--color-accent)";
   const title = chartTitle(forecast);
-  const sub = `Expected Belgian grid load, ${dateLabel ?? dayLabel(forecast.target_day)}`;
+  const sub = `Expected Belgian grid load, ${dateLabel ?? dayLabel(forecast.target_day)}, Brussels time`;
   return (
     <div className="stack gap-12">
       {compact ? (
@@ -70,6 +70,7 @@ export function DayChart({ forecast, windows, compact, dateLabel }: { forecast: 
         <div className="reveal">
           <EChart option={option} height={compact ? 230 : 300} label={`${title}, ${sub}`} />
         </div>
+        {footer}
       </Blueprint>
     </div>
   );

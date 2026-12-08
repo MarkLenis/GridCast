@@ -1,13 +1,18 @@
 import { Blueprint, Empty } from "../components/ui";
 import { type DailyMetrics, type Decisions, type Model, type Status, paths } from "../lib/data";
-import { ready, useData, useSite } from "../lib/site";
+import { lifecycleMarks } from "../lib/marks";
+import { ready, useCompact, useData, useSite } from "../lib/site";
 import { dayDate, shortDate, versionLabel } from "../lib/time";
 
-const FEATURE_TEXT: Record<string, string> = {
-  v1: "calendar and load lags",
-  "v1.1": "calendar, load lags, reference days",
-  v2: "v1.1 and day-ahead temperature",
-};
+/** Backtest evidence per model family: docs/model-v1.md and docs/model-v2.md, 52 weeks to 6 Dec 2026. */
+export const VERSIONS = [
+  { version: "v1", mae: 297, text: "Calendar and load lags.", color: "var(--color-accent-300)" },
+  { version: "v1.1", mae: 294, text: "Adds calendar-aware reference days and the last whole day.", color: "var(--color-accent-500)" },
+  { version: "v2", mae: 245, text: "Adds the day-ahead temperature forecast. 16.5% below v1.1.", color: "var(--color-accent-800)" },
+] as const;
+const WORST = Math.max(...VERSIONS.map((v) => v.mae));
+const colorOf = (version: string) => VERSIONS.find((v) => v.version === versionLabel(version))?.color ?? "var(--color-accent-700)";
+const darkText = (version: string) => versionLabel(version) !== "v1";
 
 export interface Segment {
   version: string;
@@ -31,7 +36,7 @@ export function servedSegments(daily: DailyMetrics): Segment[] {
   return out;
 }
 
-function Timeline({ daily, decisions, serving }: { daily: DailyMetrics; decisions: Decisions | null; serving: string | null }) {
+function Timeline({ daily, decisions }: { daily: DailyMetrics; decisions: Decisions | null }) {
   const segments = servedSegments(daily);
   if (!segments.length)
     return <Empty>No live day has been scored yet. Until then the year-long backtest below is the evidence for the model.</Empty>;
@@ -40,25 +45,37 @@ function Timeline({ daily, decisions, serving }: { daily: DailyMetrics; decision
   const at = (iso: string) => `${(((new Date(iso).getTime() - first) / (last - first)) * 100).toFixed(2)}%`;
   const total = segments.reduce((a, s) => a + s.days, 0);
   const rejected = (decisions?.decisions ?? []).filter((d) => d.kind === "gate_rejected" && new Date(d.decided_at).getTime() >= first);
+  const marks = lifecycleMarks(daily.live_since, decisions?.decisions ?? []);
+  const label = (s: Segment) => {
+    const rolled = marks.some((m) => m.day === s.first && m.label.startsWith("rolled back"));
+    return `${shortDate(dayDate(s.first))}${rolled ? ", rolled back" : ""}`;
+  };
   return (
     <div>
       <div className="served">
         {segments.map((s) => (
-          <span key={s.first} className={s.version === (serving ?? segments[segments.length - 1].version) ? undefined : "alt"} style={{ flex: s.days }} title={`${versionLabel(s.version)}: ${shortDate(dayDate(s.first))} to ${shortDate(dayDate(s.last))}`}>
+          <span
+            key={s.first}
+            style={{ flex: s.days, background: colorOf(s.version), color: darkText(s.version) ? "var(--color-bg)" : "var(--color-accent-900)" }}
+            title={`${versionLabel(s.version)}: ${shortDate(dayDate(s.first))} to ${shortDate(dayDate(s.last))}`}
+          >
             {s.days / total > 0.06 ? versionLabel(s.version) : ""}
           </span>
         ))}
       </div>
       <div className="served-marks">
         {rejected.map((d) => (
-          <i key={d.decided_at} style={{ left: at(d.decided_at) }} title={`${shortDate(d.decided_at)}: rejected at the gate`} />
+          <span key={d.decided_at} style={{ left: at(d.decided_at) }} title={`${shortDate(d.decided_at)}: rejected at the gate`}>
+            <i />
+            <b className="hide-mobile">{shortDate(d.decided_at)}</b>
+          </span>
         ))}
       </div>
       <div className="served-labels">
         <span style={{ left: 0 }}>{shortDate(dayDate(segments[0].first))}, daily started</span>
         {segments.slice(1).map((s) => (
           <span key={s.first} style={{ left: at(`${s.first}T00:00:00Z`) }} className="hide-mobile">
-            {shortDate(dayDate(s.first))}
+            {label(s)}
           </span>
         ))}
       </div>
@@ -74,8 +91,54 @@ function Timeline({ daily, decisions, serving }: { daily: DailyMetrics; decision
   );
 }
 
-/** What is serving now: header, key figures and the history of served versions. */
+function VersionCards({ serving, compact }: { serving: string | null; compact: boolean }) {
+  const stage = (v: string) => (serving && versionLabel(serving) === v ? "champion" : "passed the gate");
+  const meter = (v: (typeof VERSIONS)[number]) => (
+    <div className="meter">
+      <i style={{ width: `${((v.mae / WORST) * 100).toFixed(1)}%`, background: v.color }} />
+    </div>
+  );
+  return (
+    <div>
+      {compact ? (
+        <div data-testid="versions">
+          {VERSIONS.map((v) => (
+            <div key={v.version} className="list-item" style={{ display: "block" }}>
+              <div className="row between baseline">
+                <span style={{ fontSize: 16 }}>
+                  {v.version} · {stage(v.version)}
+                </span>
+                <span className="list-num">{v.mae} MW</span>
+              </div>
+              {meter(v)}
+              <div className="sm muted">{v.text}</div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="grid-3" data-testid="versions">
+          {VERSIONS.map((v) => (
+            <Blueprint key={v.version} className="kpi">
+              <h6>
+                {v.version} · {stage(v.version)}
+              </h6>
+              <div className="big-num">{v.mae} MW</div>
+              {meter(v)}
+              <div className="sm muted">{v.text}</div>
+            </Blueprint>
+          ))}
+        </div>
+      )}
+      <p className="sm muted" style={{ margin: "14px 0 0" }}>
+        MAE on the 52-week backtest, 8 Dec 2025 to 6 Dec 2026.
+      </p>
+    </div>
+  );
+}
+
+/** What is serving now: header, the versions with their backtest error and the history of served versions. */
 export default function ModelHead() {
+  const compact = useCompact();
   const site = useSite();
   const status = useData<Status>(paths.status);
   const model = useData<Model>(paths.model);
@@ -87,6 +150,8 @@ export default function ModelHead() {
   const lastGate = ready(decisions) ? decisions.decisions.find((d) => d.kind === "gate_passed" || d.kind === "promoted") : undefined;
   const features = config?.feature_set ?? lastGate?.features ?? "v2";
   const degraded = !!site?.degraded;
+  const rounds = config?.num_boost_round ?? 400;
+  const stage = !version ? "none registered yet" : degraded ? "champion, not serving" : "champion";
 
   let head = "Loading…";
   if (site) {
@@ -94,35 +159,22 @@ export default function ModelHead() {
     else if (degraded) head = `Model ${versionLabel(version)} is unavailable. Elia's day-ahead forecast is served instead.`;
     else head = `Model ${versionLabel(version)} is serving.`;
   }
-  const kpis = [
-    { h: "Version", v: versionLabel(version ?? null), s: degraded ? "champion, not serving" : version ? "champion" : "none registered yet" },
-    { h: "Feature set", v: features, s: FEATURE_TEXT[features] ?? "" },
-    { h: "Training data", v: "10 years", s: "of target days" },
-    { h: "Boosters", v: `3 × ${config?.num_boost_round ?? 400}`, s: "rounds, fixed seed" },
-  ];
   return (
     <>
       <div className="stack gap-16 start">
         <h1 className="display" data-testid="headline">
           {head}
         </h1>
-        <p className="lead" style={{ maxWidth: 820 }}>
-          LightGBM with one booster per quantile, on calendar and load-lag features{features === "v2" ? " and the day-ahead temperature forecast" : ""}. P10 and P90 are moved
-          out on the last 28 training days until the interval covers 80% of them.
+        <p className="lead" style={{ maxWidth: 760 }} data-testid="model-lead">
+          LightGBM with one booster per quantile, {rounds} rounds each, trained on the last 10 years of target days
+          {compact ? "" : ". P10 and P90 are moved out on the last 28 training days until the interval covers 80% of them"}. Feature set {features}. Stage:{" "}
+          {stage}.
         </p>
       </div>
-      <div className="grid-4 keep">
-        {kpis.map((k) => (
-          <Blueprint key={k.h} className="kpi">
-            <h6>{k.h}</h6>
-            <div className="big-num">{k.v}</div>
-            <div className="sm muted">{k.s}</div>
-          </Blueprint>
-        ))}
-      </div>
+      <VersionCards serving={degraded ? null : (version ?? null)} compact={compact} />
       <div>
         <h3 style={{ margin: "0 0 12px" }}>Which version served, and when</h3>
-        {ready(daily) ? <Timeline daily={daily} decisions={ready(decisions) ? decisions : null} serving={version ?? null} /> : <Empty>{daily instanceof Error ? "Not available right now." : "Loading…"}</Empty>}
+        {ready(daily) ? <Timeline daily={daily} decisions={ready(decisions) ? decisions : null} /> : <Empty>{daily instanceof Error ? "Not available right now." : "Loading…"}</Empty>}
       </div>
     </>
   );

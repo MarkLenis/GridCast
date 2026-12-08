@@ -2,45 +2,64 @@
 import Base from "../layouts/Base.astro";
 import ModelHead from "../islands/ModelHead";
 
-// Evidence fixed at build time: docs/model-v2.md, the 52 weeks to 2026-12-06.
+// Evidence fixed at build time: docs/model-v1.md and docs/model-v2.md, the 52 weeks to 2026-12-06.
 const backtest = [
-  { slice: "All days", v11: 294, v2: 245, naive: 0.47, week: 0.29, day: 0.2, cov: 0.8, main: true },
-  { slice: "Workdays", v11: 303, v2: 250, naive: 0.47, week: 0.29, day: 0.21, cov: 0.8 },
-  { slice: "Weekends", v11: 269, v2: 233, naive: 0.39, week: 0.25, day: 0.12, cov: 0.8 },
-  { slice: "Public holidays", v11: 326, v2: 249, naive: 0.75, week: 0.56, day: 0.5, cov: 0.8 },
-  { slice: "Christmas", v11: 472, v2: 246, naive: 0.44, week: 0.6, day: 0.53, cov: 0.94 },
-  { slice: "Peak 17–20 h", v11: 308, v2: 252, naive: 0.49, week: 0.31, day: 0.19, cov: 0.8 },
-  { slice: "Winter", v11: 330, v2: 223, naive: 0.59, week: 0.37, day: 0.28, cov: 0.86 },
-  { slice: "Summer", v11: 325, v2: 283, naive: 0.45, week: 0.19, day: 0.1, cov: 0.75 },
+  { slice: "All days", v1: 297, v11: 294, v2: 245, naive: 0.47, week: 0.29, day: 0.2, cov: 0.8, main: true },
+  { slice: "Workdays", v1: 303, v11: 303, v2: 250, naive: 0.47, week: 0.29, day: 0.21, cov: 0.8 },
+  { slice: "Weekends", v1: 272, v11: 269, v2: 233, naive: 0.39, week: 0.25, day: 0.12, cov: 0.8 },
+  { slice: "Public holidays", v1: 393, v11: 326, v2: 249, naive: 0.75, week: 0.56, day: 0.5, cov: 0.8 },
+  { slice: "Christmas", v1: 480, v11: 472, v2: 246, naive: 0.44, week: 0.6, day: 0.53, cov: 0.94 },
+  { slice: "Peak 17–20 h", v1: 306, v11: 308, v2: 252, naive: 0.49, week: 0.31, day: 0.19, cov: 0.8 },
+  { slice: "Winter", v1: 325, v11: 330, v2: 223, naive: 0.59, week: 0.37, day: 0.28, cov: 0.86 },
+  { slice: "Summer", v1: 329, v11: 325, v2: 283, naive: 0.45, week: 0.19, day: 0.1, cov: 0.75 },
 ];
+// Month, v1, v1.1, v2, Elia day-ahead.
 const months = [
-  ["Dec", 340, 246], ["Jan", 400, 215], ["Feb", 256, 211], ["Mar", 265, 212], ["Apr", 237, 230], ["May", 241, 231], ["Jun", 360, 287],
-  ["Jul", 341, 317], ["Aug", 274, 245], ["Sep", 281, 271], ["Oct", 206, 214], ["Nov", 338, 266], ["Dec", 268, 225],
+  ["Dec", 338, 340, 246, 394], ["Jan", 390, 400, 215, 347], ["Feb", 261, 256, 211, 210], ["Mar", 270, 265, 212, 271],
+  ["Apr", 244, 237, 230, 321], ["May", 256, 241, 231, 296], ["Jun", 369, 360, 287, 335], ["Jul", 341, 341, 317, 318],
+  ["Aug", 278, 274, 245, 294], ["Sep", 285, 281, 271, 302], ["Oct", 206, 206, 214, 239], ["Nov", 342, 338, 266, 365], ["Dec", 239, 268, 225, 258],
 ] as const;
+const monthSeries = [
+  { name: "v1", color: "var(--color-accent-300)" },
+  { name: "v1.1", color: "var(--color-accent-500)" },
+  { name: "v2", color: "var(--color-accent-800)" },
+  { name: "Elia day-ahead", color: "var(--color-neutral-400)" },
+];
+const mobileMonth = (i: number) => (i === 0 ? "Dec 2025" : i === 6 ? "Jun" : i === 12 ? "Dec 2026" : "");
 const skill = (v: number) => `${v >= 0 ? "+" : "−"}${Math.abs(v).toFixed(2)}`;
+const sets = ["v1", "v1.1", "v2"];
 const features = [
-  ["Calendar", "Local 15-minute slot, weekday, day of year, public holiday, bridge day, Christmas school holidays", "v1, v1.1, v2"],
-  ["Load", "Same slot on D-2 (before 22:00) and D-7, mean of the same slot on D-7/14/21/28, mean of D-2 before 22:00, daily mean of D-7", "v1, v1.1, v2"],
-  ["Reference days", "Same slot on the latest reference day and mean over four, mean level of the four", "v1.1, v2"],
-  ["Last whole day", "Same slot on D-3, also after 22:00", "v1.1, v2"],
+  ["Calendar", "Local 15-minute slot, weekday, day of year, public holiday, bridge day, Christmas school holidays", "v1"],
+  ["Load", "Same slot on D-2 (before 22:00) and D-7, mean of the same slot on D-7/14/21/28, mean of D-2 before 22:00, daily mean of D-7", "v1"],
+  ["Reference days", "Same slot on the latest reference day and mean over four, mean level of the four", "v1.1"],
+  ["Last whole day", "Same slot on D-3, also after 22:00", "v1.1"],
   ["Temperature", "Day-ahead forecast at the slot, daily mean of D and D-1, D's mean against the reference days and D-7; five cities weighted by population", "v2"],
 ];
+const inSet = (since: string, set: string) => sets.indexOf(set) >= sets.indexOf(since);
 ---
 
 <Base title="Model" current="quality" tight description="The forecasting model behind GridCast: features, promotion gate and a year-long backtest.">
   <nav class="tabs" aria-label="Quality and model"><a href="/quality">Quality</a><a href="/model" aria-current="page">Model</a></nav>
   <ModelHead client:load />
 
-  <div class="split">
+  <div class="split wide">
     <div>
       <h3 style="margin:0 0 10px">Features</h3>
-      <div class="scroll-x">
+      <div class="scroll-x hide-mobile">
         <table class="table">
-          <thead><tr><th>Group</th><th>Features</th><th>Sets</th></tr></thead>
+          <thead><tr><th>Group</th><th>Features</th>{sets.map((v) => <th>{v}</th>)}</tr></thead>
           <tbody>
-            {features.map(([g, f, s]) => <tr><td class="nowrap">{g}</td><td>{f}</td><td class="nowrap">{s}</td></tr>)}
+            {features.map(([g, f, since]) => <tr><td class="nowrap">{g}</td><td>{f}</td>{sets.map((v) => <td>{inSet(since, v) ? "yes" : "–"}</td>)}</tr>)}
           </tbody>
         </table>
+      </div>
+      <div class="only-mobile">
+        {features.map(([g, f, since]) => (
+          <div class="list-item" style="display:block">
+            <div class="row between baseline"><span style="font-size:16px">{g}</span><span class="small muted">{sets.filter((v) => inSet(since, v)).join(" · ")}</span></div>
+            <div class="sm muted">{f}</div>
+          </div>
+        ))}
       </div>
     </div>
     <div>
@@ -54,50 +73,58 @@ const features = [
     </div>
   </div>
 
-  <div>
-    <div class="section-title wrap" style="margin-bottom:10px">
+  <div class="stack gap-16">
+    <div class="section-title wrap">
       <h3>Year-long backtest</h3>
       <span class="sm muted">52 weeks, 8 Dec 2025 to 6 Dec 2026. Fixed at build time.</span>
     </div>
-    <div class="split">
-      <div>
-        <div class="scroll-x">
-          <table class="table" data-testid="backtest-table">
-            <thead>
-              <tr><th>Slice</th><th class="num">MAE v1.1</th><th class="num">MAE v2</th><th class="num">v2 vs naive</th><th class="num">vs Elia week-ahead</th><th class="num">vs Elia day-ahead</th><th class="num">Coverage v2</th></tr>
-            </thead>
-            <tbody>
-              {backtest.map((r) => (
-                <tr>
-                  <td class="nowrap" style={r.main ? "font-weight:500" : undefined}>{r.slice}</td>
-                  <td class="num">{r.v11}</td>
-                  <td class="num" style={r.main ? "font-weight:500" : undefined}>{r.v2}</td>
-                  <td class="num">{skill(r.naive)}</td>
-                  <td class="num">{skill(r.week)}</td>
-                  <td class="num">{skill(r.day)}</td>
-                  <td class="num">{r.cov.toFixed(2)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <p class="sm muted" style="margin:12px 0 0">
-          MAE in MW. Skill is 1 − MAE / MAE of the benchmark; Elia's day-ahead forecast is issued nine hours after ours. v2 passes the gate against v1.1:
-          MAE 245.2 against 293.8 MW on 364 days, limit 296.8. October is the one month v2 is worse than v1.1 (214 against 206 MW).
-        </p>
+    <div class="scroll-x">
+      <table class="table" data-testid="backtest-table">
+        <thead>
+          <tr>
+            <th>Slice</th><th class="num">MAE v1</th><th class="num">MAE v1.1</th><th class="num">MAE v2</th>
+            <th class="num hide-mobile">v2 vs naive</th><th class="num hide-mobile">vs Elia week-ahead</th><th class="num hide-mobile">vs Elia day-ahead</th><th class="num hide-mobile">Coverage v2</th>
+          </tr>
+        </thead>
+        <tbody>
+          {backtest.map((r) => (
+            <tr>
+              <td class="nowrap" style={r.main ? "font-weight:500" : undefined}>{r.slice}</td>
+              <td class="num">{r.v1}</td>
+              <td class="num">{r.v11}</td>
+              <td class="num" style={r.main ? "font-weight:500" : undefined}>{r.v2}</td>
+              <td class="num hide-mobile">{skill(r.naive)}</td>
+              <td class="num hide-mobile">{skill(r.week)}</td>
+              <td class="num hide-mobile">{skill(r.day)}</td>
+              <td class="num hide-mobile">{r.cov.toFixed(2)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+    <p class="sm muted hide-mobile" style="margin:0;max-width:820px">
+      MAE in MW. Skill is 1 − MAE / MAE of the benchmark; Elia's day-ahead forecast is issued nine hours after ours. v2 passes the gate against v1.1:
+      MAE 245.2 against 293.8 MW on 364 days, limit 296.8. v1.1 passes against v1: 293.8 against 296.8, limit 299.7. October is the one month v2 is
+      worse than v1.1 (214 against 206 MW).
+    </p>
+    <p class="sm muted only-mobile" style="margin:0">
+      MAE in MW. v2 skill on all days: +0.47 against naive, +0.29 against Elia week-ahead, +0.20 against Elia day-ahead. Coverage 0.80.
+    </p>
+    <div class="blueprint" style="padding:16px 20px 12px">
+      <i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>
+      <div class="legend" style="margin-bottom:12px">
+        <span style="margin-right:auto">MAE by month, MW</span>
+        {monthSeries.map((m) => <span><i class="sw-sq" style={`background:${m.color}`}></i>{m.name}</span>)}
       </div>
-      <div class="blueprint" style="padding:16px 20px 12px">
-        <i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>
-        <div class="legend" style="margin-bottom:12px">
-          <span style="margin-right:auto">MAE by month, MW</span>
-          <span><i class="sw-sq" style="background:var(--color-accent-300)"></i>v1.1</span>
-          <span><i class="sw-sq" style="background:var(--color-accent-700)"></i>v2</span>
-        </div>
-        <div class="months bars" role="img" aria-label="Backtest MAE by month, v1.1 against v2">
-          {months.map(([m, a, b]) => <div title={`${m}: v1.1 ${a} MW, v2 ${b} MW`}><i style={`height:${a / 4}px;background:var(--color-accent-300)`}></i><i style={`height:${b / 4}px;background:var(--color-accent-700)`}></i></div>)}
-        </div>
-        <div class="months labels">{months.map(([m]) => <span>{m}</span>)}</div>
+      <div class="months bars" role="img" aria-label="Backtest MAE by month of v1, v1.1, v2 and Elia's day-ahead forecast">
+        {months.map(([m, ...values]) => (
+          <div title={`${m}: ${values.map((v, i) => `${monthSeries[i].name} ${v}`).join(", ")} MW`}>
+            {values.map((v, i) => <i style={`height:${(v / 420) * 100}%;background:${monthSeries[i].color}`}></i>)}
+          </div>
+        ))}
       </div>
+      <div class="months labels hide-mobile">{months.map(([m]) => <span>{m}</span>)}</div>
+      <div class="months-ends only-mobile">{months.map((_, i) => mobileMonth(i)).filter(Boolean).map((l) => <span>{l}</span>)}</div>
     </div>
   </div>
 </Base>

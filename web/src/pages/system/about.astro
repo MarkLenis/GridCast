@@ -1,0 +1,33 @@
+---
+import Base from "../../layouts/Base.astro";
+import SystemTabs from "../../components/SystemTabs.astro";
+---
+
+<Base title="About" current="system" tight description="GridCast: a day-ahead load forecast for the Belgian grid, built as a course project in MLOps.">
+  <SystemTabs current="about" />
+  <div class="stack gap-16 start">
+    <h1 class="display">A day-ahead load forecast for the Belgian grid.</h1>
+    <p class="lead" style="max-width:760px">
+      GridCast is a course project in MLOps. It forecasts the load on the Belgian grid for every 15 minutes of the next day and turns the forecast into charging
+      windows for EV fleets.
+    </p>
+  </div>
+  <div class="grid-3 about">
+    <div>
+      <h3 style="margin:0 0 10px">Team</h3>
+      <p>Artem, Mark and Paul.</p>
+    </div>
+    <div>
+      <h3 style="margin:0 0 10px">Code</h3>
+      <p><a href="https://github.com/MarkLenis/GridCast">github.com/MarkLenis/GridCast</a><br />Pipeline, model, API, infrastructure and this site.</p>
+    </div>
+    <div>
+      <h3 style="margin:0 0 10px">Data</h3>
+      <p>
+        Source: <a href="https://opendata.elia.be">Elia Open Data</a>, under the Elia Open Data Licence (CC BY 4.0). The data on this site has been processed.
+        Not affiliated with or endorsed by Elia.
+      </p>
+      <p>Weather data by <a href="https://open-meteo.com">Open-Meteo.com</a> (CC BY 4.0).</p>
+    </div>
+  </div>
+</Base>

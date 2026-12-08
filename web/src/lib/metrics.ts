@@ -20,12 +20,14 @@ export interface DayPoint {
   mae: number | null;
   coverage: number | null;
   elia: number | null;
+  week: number | null;
   naive: number | null;
 }
 
 export interface Quality {
   gridcast: Agg;
   elia: Agg;
+  week: Agg;
   naive: Agg;
   points: DayPoint[];
   backtestDays: number;
@@ -46,6 +48,7 @@ export function ours(day: DayMetrics): Score | undefined {
   return ref ? day.series.find((s) => s.source === ref.source && s.model_version === ref.model_version) : undefined;
 }
 export const eliaDayAhead = (day: DayMetrics) => day.series.find((s) => s.source === "elia" && s.model_version === "day_ahead");
+export const eliaWeekAhead = (day: DayMetrics) => day.series.find((s) => s.source === "elia" && s.model_version === "week_ahead");
 export const naive = (day: DayMetrics) => day.series.find((s) => s.source === "naive");
 
 function aggregate(rows: { score: Score | undefined; naive: Score | undefined }[]): Agg {
@@ -75,6 +78,7 @@ export function quality(days: DayMetrics[]): Quality {
       mae: g?.mae ?? null,
       coverage: g?.coverage ?? null,
       elia: eliaDayAhead(d)?.mae ?? null,
+      week: eliaWeekAhead(d)?.mae ?? null,
       naive: naive(d)?.mae ?? null,
     };
   });
@@ -90,6 +94,7 @@ export function quality(days: DayMetrics[]): Quality {
   return {
     gridcast: aggregate(rows(ours)),
     elia: aggregate(rows(eliaDayAhead)),
+    week: aggregate(rows(eliaWeekAhead)),
     naive: aggregate(rows(naive)),
     points,
     backtestDays: withOurs.filter((p) => p.backtest).length,

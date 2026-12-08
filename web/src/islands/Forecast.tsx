@@ -65,7 +65,10 @@ function Past({ range, compact }: { range: Exclude<Range, "Tomorrow">; compact: 
   if (!history.timestamps.length || !option || !strip) return <Empty>No forecast was scored in this range yet.</Empty>;
 
   const title = range === "All" ? `Since ${dayLabel(history.start)}` : range === "1 d" ? dayLabel(history.end) : `Last ${days} days`;
-  const sub = RESOLUTION_TEXT[history.resolution as Resolution] + (range === "1 d" ? "" : `, through ${dayLabel(history.end)}`);
+  const sub =
+    RESOLUTION_TEXT[history.resolution as Resolution] +
+    (range === "1 d" ? "" : `, through ${dayLabel(history.end)}`) +
+    (history.resolution === "day" ? "" : ", Brussels time");
   const pass = "GridCast forecast scored against measured load from Elia";
   const daily = history.resolution === "day";
   return (
@@ -110,12 +113,12 @@ function Past({ range, compact }: { range: Exclude<Range, "Tomorrow">; compact: 
           {elia && (
             <span>
               <i className="sw-dash" />
-              Elia day-ahead
+              {daily ? "Elia day-ahead, mean and peak" : "Elia day-ahead"}
             </span>
           )}
           {history.days.some((d) => d.gridcast?.backtest) && (
             <span>
-              <i className="sw-hatch" />
+              <i className="sw-tint" />
               Backtest
             </span>
           )}
@@ -144,7 +147,18 @@ function Tomorrow({ compact }: { compact: boolean }) {
     <div className="stack gap-12">
       {site.stale && !site.degraded && <Banner>{staleNote(site)}</Banner>}
       {f.degraded && <Banner filled>{degradedNote(f)}</Banner>}
-      <DayChart forecast={f} windows={ready(windows) ? windows : null} compact={compact} />
+      <DayChart
+        forecast={f}
+        windows={ready(windows) ? windows : null}
+        compact={compact}
+        footer={
+          <div className="json-links" data-testid="json-links">
+            <span>The same JSON the API returns:</span>
+            <a href="/data/forecasts/tomorrow.json">/data/forecasts/tomorrow.json</a>
+            {!f.degraded && <a href="/data/forecasts/tomorrow-elia.json">/data/forecasts/tomorrow-elia.json</a>}
+          </div>
+        }
+      />
     </div>
   );
 }

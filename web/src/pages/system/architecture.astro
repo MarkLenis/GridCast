@@ -1,0 +1,123 @@
+---
+import Base from "../../layouts/Base.astro";
+import SystemTabs from "../../components/SystemTabs.astro";
+
+const rows = [
+  {
+    title: "Every day",
+    note: "from 06:15 UTC",
+    steps: [
+      ["Elia, Open-Meteo", "Load and weather"],
+      ["daily workflow", "GitHub Actions"],
+      ["PostgreSQL", "Raw responses in Blob Storage"],
+      ["site-export", "Same functions as the API"],
+      ["Static Web Apps", "Snapshot inside the build"],
+    ],
+  },
+  {
+    title: "Retraining",
+    note: "train workflow",
+    steps: [
+      ["History snapshot", "Load and weather, versioned"],
+      ["Azure ML pipeline", "Backtest, gate, train"],
+      ["Model registry", "Challenger, if the gate passed"],
+      ["Container registry", "Model baked into the image"],
+      ["AKS", "FastAPI service"],
+    ],
+  },
+  {
+    title: "Cluster on",
+    note: "live mode",
+    steps: [
+      ["Browser", "Tries the API for 2 s, then the snapshot"],
+      ["Static Web Apps", "Same domain, HTTPS"],
+      ["Proxy function", "/api/*, holds the API key"],
+      ["FastAPI on AKS", "Never reached by the browser directly"],
+      ["PostgreSQL", "Forecasts, load, scores, runs"],
+    ],
+  },
+];
+const workflows = [
+  ["ci", "Pull requests and pushes to main", "Lint, types and tests"],
+  ["daily", "06:15 and 10:30 UTC, twice late evening", "Migrations, ingest, weather, naive baseline, evaluation, report"],
+  ["watchdog", "12:00 UTC", "Fails and opens an issue when tomorrow's forecast or weather, fresh data or today's steps are missing"],
+  ["train", "Mondays 11:00 UTC, and by hand", "Backtest, gate and training in Azure ML. Registers the model as challenger only if the gate passed"],
+  ["site", "After each full daily run and on push to main", "Exports the snapshot, builds the site, deploys it to Static Web Apps"],
+  ["web", "Pull requests and pushes that touch the site", "Types from OpenAPI, build, tests without the API"],
+  ["deploy", "When the cluster starts or stops. Planned", "Writes or clears the API address in the site settings"],
+];
+const costs = [
+  ["Site", "0 €", "Static Web Apps, Free plan"],
+  ["Cluster", "2.3 € a day", "AKS, only while it runs"],
+];
+---
+
+<Base title="Architecture" current="system" tight description="How GridCast is built: the daily pipeline, retraining, and a site that works with the cluster switched off.">
+  <SystemTabs current="architecture" />
+  <div class="stack gap-16 start">
+    <h1 class="display">The site works with the cluster switched off.</h1>
+    <p class="lead" style="max-width:760px">
+      Every day the pipeline writes a JSON snapshot into the site build. When the cluster is on, the same pages read the live API through a proxy on the same
+      domain.
+    </p>
+  </div>
+
+  <div class="stack" style="gap:28px" data-testid="architecture">
+    {
+      rows.map((r) => (
+        <div class="arch-row">
+          <div>
+            <div class="card-title">{r.title}</div>
+            <div class="small muted">{r.note}</div>
+          </div>
+          <div class="arch-steps">
+            {r.steps.map(([t, s], i) => (
+              <>
+                {i > 0 && (
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--color-neutral-600)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M5 12h14" />
+                    <path d="m12 5 7 7-7 7" />
+                  </svg>
+                )}
+                <div class="blueprint arch-step">
+                  <i class="corner tl" /><i class="corner tr" /><i class="corner bl" /><i class="corner br" />
+                  <b>{t}</b>
+                  <span>{s}</span>
+                </div>
+              </>
+            ))}
+          </div>
+        </div>
+      ))
+    }
+  </div>
+
+  <div>
+    <h3 style="margin:0 0 10px">Workflows</h3>
+    <div class="scroll-x">
+      <table class="table">
+        <thead><tr><th>Workflow</th><th>Runs</th><th>Does</th></tr></thead>
+        <tbody>
+          {workflows.map(([w, when, does]) => <tr><td class="nowrap" style="font-weight:500">{w}</td><td>{when}</td><td>{does}</td></tr>)}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="arch-costs">
+    {
+      costs.map(([h, v, s]) => (
+        <div class="blueprint kpi">
+          <i class="corner tl" /><i class="corner tr" /><i class="corner bl" /><i class="corner br" />
+          <h6>{h}</h6>
+          <div class="big-num">{v}</div>
+          <div class="sm muted">{s}</div>
+        </div>
+      ))
+    }
+    <p style="margin:0;font-size:16px">
+      The cluster is switched on for demonstrations and for the defence. The rest of the time it is off, the proxy answers 503 at once and every page reads the
+      snapshot.
+    </p>
+  </div>
+</Base>
