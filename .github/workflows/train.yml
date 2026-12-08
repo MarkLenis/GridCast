@@ -60,15 +60,31 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/gridcast-env
 
+      # Day-ahead weather for weather feature sets; past years are cached between runs.
+      # Without it the snapshot carries no weather and only weatherless sets can train.
+      - uses: actions/cache@v4
+        with:
+          path: .data/open-meteo
+          key: open-meteo-${{ github.run_id }}
+          restore-keys: open-meteo-
+      - name: Weather history
+        id: weather
+        continue-on-error: true
+        run: uv run gridcast weather-history --out .data/weather.parquet --cache .data/open-meteo
+
       - name: Snapshot history
         id: snapshot
+        env:
+          WEATHER: ${{ steps.weather.outcome == 'success' && '.data/weather.parquet' || '' }}
         run: |
           mkdir -p .data
           if [ "$SOURCE" = elia ]; then
             curl -fsSL --retry 3 -o .data/ods001.parquet "$ELIA_EXPORT"
-            uv run gridcast snapshot --source .data/ods001.parquet --out .data/history.parquet > .data/snapshot.json
+            uv run gridcast snapshot --source .data/ods001.parquet --out .data/history.parquet \
+              ${WEATHER:+--weather "$WEATHER"} > .data/snapshot.json
           else
-            uv run gridcast snapshot --out .data/history.parquet > .data/snapshot.json
+            uv run gridcast snapshot --out .data/history.parquet \
+              ${WEATHER:+--weather "$WEATHER"} > .data/snapshot.json
           fi
           cat .data/snapshot.json
           echo "version=$(jq -r .version .data/snapshot.json)" >> "$GITHUB_OUTPUT"
@@ -95,6 +111,7 @@ jobs:
               --path .data/history.parquet \
               --description "Elia load history through ${{ steps.snapshot.outputs.last_day }} (ods001 layout)" \
               --tags source="$SOURCE" last_day="${{ steps.snapshot.outputs.last_day }}" \
+                     weather="${{ steps.weather.outcome == 'success' }}" \
                      sha256="${{ steps.snapshot.outputs.sha256 }}" commit="$GITHUB_SHA" \
               --output none
           fi

@@ -6,6 +6,7 @@ import sys
 from collections.abc import Callable
 from dataclasses import asdict
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -15,7 +16,8 @@ from gridcast.data.baseline import NAIVE_SOURCE, NAIVE_VERSION, naive_forecast
 from gridcast.data.evaluation import evaluate
 from gridcast.data.ingest import ingest
 from gridcast.data.monitoring import daily_report, watchdog
-from gridcast.data.weather import archive_weather
+from gridcast.data.weather import archive_day_ahead, archive_weather
+from gridcast.data.weather_history import REANALYSIS_FROM, weather_history
 from gridcast.domain.contract import ForecastRun, check_forecast
 from gridcast.errors import GridcastError
 from gridcast.settings import Settings, get_settings
@@ -81,11 +83,42 @@ def _weather(_: argparse.Namespace, settings: Settings, engine: Engine) -> int:
         http_client(settings) as http,
     ):
         client = OpenMeteoClient(http, settings.weather_latitude, settings.weather_longitude)
-        result = archive_weather(
-            settings, conn, client, open_raw_store(settings.raw_store_url), started
-        )
-        detail.update(asdict(result))
+        store = open_raw_store(settings.raw_store_url)
+        result = archive_weather(settings, conn, client, store, started)
+        day_ahead = archive_day_ahead(settings, conn, http, store, started)
+        detail.update(asdict(result), day_ahead=asdict(day_ahead))
     _emit(asdict(result))
+    _emit(asdict(day_ahead))
+    return 0
+
+
+def _weather_history(args: argparse.Namespace) -> int:
+    settings = get_settings()
+    today = now().date()
+    try:
+        with http_client(settings) as http:
+            frame = weather_history(
+                http,
+                str(settings.open_meteo_previous_runs_url),
+                str(settings.open_meteo_archive_url),
+                args.start,
+                args.end or today + timedelta(days=1),
+                args.cache,
+                today,
+            )
+    except GridcastError as exc:
+        print(f"{type(exc).__name__}: {exc}", file=sys.stderr)
+        return 1
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    frame.to_parquet(args.out)
+    _emit(
+        {
+            "out": str(args.out),
+            "hours": len(frame),
+            "first": frame.index.min(),
+            "last": frame.index.max(),
+        }
+    )
     return 0
 
 
@@ -145,9 +178,17 @@ def register(commands: "argparse._SubParsersAction[argparse.ArgumentParser]") ->
     commands.add_parser(
         "ingest", help="load Elia history and today's window into the database"
     ).set_defaults(handler=_guarded(_ingest))
-    commands.add_parser("weather", help="archive today's Open-Meteo forecast").set_defaults(
-        handler=_guarded(_weather)
+    commands.add_parser(
+        "weather", help="archive today's Open-Meteo forecast and day-ahead weather"
+    ).set_defaults(handler=_guarded(_weather))
+    history = commands.add_parser(
+        "weather-history", help="download day-ahead weather history for training"
     )
+    history.add_argument("--out", type=Path, default=Path("data/weather.parquet"))
+    history.add_argument("--cache", type=Path, default=Path(".data/open-meteo"))
+    history.add_argument("--start", type=date.fromisoformat, default=REANALYSIS_FROM)
+    history.add_argument("--end", type=date.fromisoformat, help="default tomorrow")
+    history.set_defaults(handler=_weather_history)
     naive = commands.add_parser("naive", help="issue the naive baseline forecast")
     naive.add_argument("--day", type=date.fromisoformat, help="target day, default tomorrow")
     naive.set_defaults(handler=_guarded(_naive))

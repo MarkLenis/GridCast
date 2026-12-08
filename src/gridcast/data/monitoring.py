@@ -6,8 +6,9 @@ import pandas as pd
 from sqlalchemy import Connection
 
 from gridcast.data.baseline import NAIVE_SOURCE, NAIVE_VERSION
-from gridcast.domain.contract import ForecastRun, local_date
+from gridcast.domain.contract import ForecastRun, local_date, local_day_bounds
 from gridcast.domain.metrics import skill_score
+from gridcast.domain.weather import known_at
 from gridcast.probe import Check
 from gridcast.settings import Settings
 from gridcast.storage import repository
@@ -30,6 +31,19 @@ def watchdog(settings: Settings, conn: Connection, now: datetime) -> list[Check]
 
     archived = repository.weather_archived(conn, today)
     checks.append(Check("weather_archived", archived, f"weather forecast issued on {today}"))
+
+    start, end = local_day_bounds(run.target_day)
+    rows = repository.read_day_ahead_weather(conn, start, end)
+    hours = known_at(rows, run.issued_at)
+    known = int(hours["temperature"].notna().sum()) if "temperature" in hours else 0
+    expected = (end - start) // timedelta(hours=1)
+    checks.append(
+        Check(
+            "day_ahead_weather",
+            known == expected,
+            f"{known} of {expected} hours of {run.target_day} known at the issue time",
+        )
+    )
 
     failed = []
     for command in DAILY_COMMANDS:

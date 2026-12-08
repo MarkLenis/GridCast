@@ -10,7 +10,10 @@ from gridcast.domain.features import (
     CALENDAR_FEATURES,
     FEATURE_SETS,
     LOAD_FEATURES,
+    TEMPERATURE_FEATURES,
     V1_LOAD_FEATURES,
+    WEATHER_FEATURES,
+    WEATHER_SETS,
     build_features,
     load_cutoff,
     naive_forecast,
@@ -48,7 +51,7 @@ def test_one_row_per_interval(day: date, count: int) -> None:
     features = build_features(encoded_load(), [day])
     assert len(features) == count
     assert list(features.index) == list(day_intervals(day))
-    assert list(features.columns) == list(CALENDAR_FEATURES + LOAD_FEATURES)
+    assert list(features.columns) == list(CALENDAR_FEATURES + LOAD_FEATURES + WEATHER_FEATURES)
 
 
 def test_lags_use_same_local_slot() -> None:
@@ -134,7 +137,7 @@ def test_naive_is_week_ago_lag() -> None:
 
 
 def test_feature_sets_are_known_columns() -> None:
-    known = set(CALENDAR_FEATURES + LOAD_FEATURES)
+    known = set(CALENDAR_FEATURES + LOAD_FEATURES + WEATHER_FEATURES)
     assert all(set(columns) <= known for columns in FEATURE_SETS.values())
     assert "weekday" not in FEATURE_SETS["no-weekday"]
 
@@ -210,3 +213,68 @@ def test_reference_features() -> None:
 def test_no_target_days() -> None:
     with pytest.raises(ValueError, match="no target days"):
         build_features(encoded_load(), [])
+
+
+def weather_frame(first: date = FIRST, last: date = date(2026, 12, 31)) -> pd.DataFrame:
+    """Weather per interval: temperature is the day code, solar the slot, both known exactly."""
+    load = encoded_load(first, last)
+    days = pd.DatetimeIndex(load.index).tz_convert("Europe/Brussels").date
+    return pd.DataFrame(
+        {
+            "temperature": [float(code(d)) for d in days],
+            "solar": slot_of(pd.DatetimeIndex(load.index)).astype(float),
+            "cloud_cover": 50.0,
+            "wind_speed": 10.0,
+        },
+        index=load.index,
+    )
+
+
+def test_weather_features_are_missing_without_weather() -> None:
+    features = build_features(encoded_load(), [TARGET])
+    assert list(features.columns[-len(WEATHER_FEATURES) :]) == list(WEATHER_FEATURES)
+    assert features[list(WEATHER_FEATURES)].isna().all().all()
+
+
+def test_weather_features() -> None:
+    row = build_features(encoded_load(), [TARGET], weather_frame()).iloc[48]
+    references = reference_days(TARGET)
+    assert row["temperature"] == code(TARGET)
+    assert row["temp_mean"] == code(TARGET)
+    assert row["temp_mean_d1"] == code(TARGET - timedelta(days=1))
+    assert row["temp_d7_delta"] == 7
+    assert row["temp_ref_delta"] == pytest.approx(
+        code(TARGET) - np.mean([code(d) for d in references])
+    )
+    assert row["solar"] == 48
+    assert row["solar_ref_delta"] == 0
+    assert (row["cloud_cover"], row["wind_speed"]) == (50, 10)
+
+
+def test_daily_temperature_needs_most_of_the_day() -> None:
+    weather = weather_frame()
+    day = list(day_intervals(TARGET))
+    weather.loc[day[:20], "temperature"] = np.nan
+    features = build_features(encoded_load(), [TARGET], weather)
+    assert features["temp_mean"].isna().all()
+    assert features["temperature"].isna().sum() == 20
+
+
+def test_weather_after_the_target_day_is_not_used() -> None:
+    weather = weather_frame()
+    later = weather.index >= day_intervals(TARGET + timedelta(days=1))[0]
+    corrupted = weather.copy()
+    corrupted[later] = 1e9
+    pd.testing.assert_frame_equal(
+        build_features(encoded_load(), [TARGET], weather),
+        build_features(encoded_load(), [TARGET], corrupted),
+    )
+
+
+def test_v2_is_v1_1_with_temperature() -> None:
+    assert FEATURE_SETS["v2"] == FEATURE_SETS["v1.1"] + TEMPERATURE_FEATURES
+
+
+def test_weather_sets_need_weather() -> None:
+    assert "v2" in WEATHER_SETS
+    assert not WEATHER_SETS & {"v1", "v1.1", "no-weekday"}

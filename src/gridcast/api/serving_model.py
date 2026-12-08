@@ -15,6 +15,7 @@ from gridcast.settings import Settings
 
 TRIAL_DAY = date(2026, 1, 15)
 TRIAL_LOAD_MW = 10_000.0
+TRIAL_WEATHER = {"temperature": 5.0, "solar": 50.0, "cloud_cover": 70.0, "wind_speed": 15.0}
 
 
 @dataclass(frozen=True)
@@ -38,6 +39,10 @@ def trial_forecast(model: QuantileModel) -> None:
     start = local_day_bounds(TRIAL_DAY - timedelta(days=max(WEEKDAY_LAGS) + 1))[0]
     end = local_day_bounds(TRIAL_DAY)[0]
     index = pd.date_range(start, end, freq=INTERVAL, inclusive="left")
-    rows = forecast_day(model, pd.Series(TRIAL_LOAD_MW, index=index), TRIAL_DAY)
+    weather = None
+    if model.uses_weather:
+        days = pd.date_range(start, local_day_bounds(TRIAL_DAY)[1], freq=INTERVAL, inclusive="left")
+        weather = pd.DataFrame(TRIAL_WEATHER, index=days)
+    rows = forecast_day(model, pd.Series(TRIAL_LOAD_MW, index=index), TRIAL_DAY, weather)
     if not all(math.isfinite(v) for row in rows for v in (row.p10, row.p50, row.p90)):
         raise ContractViolationError("trial forecast is not finite")

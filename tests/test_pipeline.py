@@ -16,7 +16,9 @@ from gridcast.data.baseline import NAIVE_SOURCE, NAIVE_VERSION
 from gridcast.data.evaluation import evaluate
 from gridcast.data.ingest import history_windows, ingest
 from gridcast.data.monitoring import daily_report, watchdog
-from gridcast.data.weather import archive_weather
+from gridcast.data.weather import archive_day_ahead, archive_weather
+from gridcast.data.weather_history import LEAD_SUFFIX
+from gridcast.domain.weather import POINTS, VARIABLES, known_at
 from gridcast.errors import DataValidationError, SourceUnavailableError
 from gridcast.settings import Settings, get_settings
 from gridcast.sources.elia import EliaClient
@@ -115,6 +117,51 @@ def test_weather_with_missing_variable_fails(
         archive_weather(settings, conn, client, LocalRawStore(tmp_path), EVENING)
 
 
+DAY_AHEAD_VARIABLES = tuple(f"{name}{LEAD_SUFFIX}" for name in VARIABLES)
+
+
+def day_ahead_body(request: httpx.Request) -> dict[str, Any]:
+    start = date.fromisoformat(request.url.params["start_date"])
+    end = date.fromisoformat(request.url.params["end_date"])
+    return open_meteo_body(start, (end - start).days + 1, DAY_AHEAD_VARIABLES)
+
+
+def constant_day_ahead(request: httpx.Request, value: float | None) -> dict[str, Any]:
+    body = day_ahead_body(request)
+    for name in DAY_AHEAD_VARIABLES:
+        body["hourly"][name] = [value] * len(body["hourly"]["time"])
+    return body
+
+
+def test_day_ahead_weather_keeps_the_first_fetch(
+    engine: Engine, settings: Settings, make_client: MakeClient, tmp_path: Path
+) -> None:
+    store = LocalRawStore(tmp_path / "raw")
+    values: list[float | None] = [None, 1.0, 2.0]
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.params["latitude"])
+        return json_response(constant_day_ahead(request, values[0]))
+
+    http = make_client(handler)
+    morning = datetime(2026, 12, 7, 6, 15, tzinfo=UTC)
+    with engine.connect() as conn:
+        for moment in (morning, morning + timedelta(hours=4), morning + timedelta(days=1)):
+            result = archive_day_ahead(settings, conn, http, store, moment)
+            values.pop(0)
+        rows = repository.read_day_ahead_weather(
+            conn, datetime(2026, 12, 8, tzinfo=UTC), datetime(2026, 12, 9, tzinfo=UTC)
+        )
+    assert len(calls) == 3 * len(POINTS)
+    assert result.last == "2026-12-09"
+    assert set(rows["variable"]) == set(VARIABLES.values())
+    assert (rows["value"] == 1.0).all()  # nulls of the first fetch filled once, never replaced
+    known = known_at(rows, datetime(2026, 12, 7, 8, tzinfo=UTC))
+    assert known.empty or known.isna().all().all()  # filled after the issue time
+    assert len(known_at(rows, datetime(2026, 12, 9, tzinfo=UTC))) == 24
+
+
 @pytest.fixture
 def cli_env(
     monkeypatch: pytest.MonkeyPatch, settings: Settings, engine: Engine, make_client: MakeClient
@@ -124,6 +171,8 @@ def cli_env(
     elia_routes = elia_handler(ODS001, ODS002)
 
     def route(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "previous-runs-api.open-meteo.com":
+            return json_response(day_ahead_body(request))
         if request.url.host == "api.open-meteo.com":
             start = date.fromisoformat(request.url.params["start_date"])
             return json_response(open_meteo_body(start, 3, settings.weather_variables))
@@ -149,7 +198,9 @@ def test_daily_cycle_through_cli(
     cli_env: list[datetime], engine: Engine, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert run_cli("ingest") == 0
+    cli_env[0] = datetime(2026, 12, 7, 6, 15, tzinfo=UTC)  # weather runs before the issue time
     assert run_cli("weather") == 0
+    cli_env[0] = EVENING
     capsys.readouterr()
 
     # Backfill naive forecasts for scored days, then tomorrow's.
@@ -231,6 +282,7 @@ def test_failures_are_recorded_and_reported(
         "forecast_tomorrow": False,
         "load_fresh": False,
         "weather_archived": False,
+        "day_ahead_weather": False,
         "daily_runs_ok": False,
     }
     assert run_cli("report") == 0

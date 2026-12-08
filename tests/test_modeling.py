@@ -122,7 +122,9 @@ def test_backtest_trains_only_on_load_known_at_first_run(
 ) -> None:
     seen: list[tuple[date, pd.Timestamp]] = []
 
-    def spy(load: pd.Series, last_day: date, years: int, config: TrainConfig) -> QuantileModel:
+    def spy(
+        load: pd.Series, last_day: date, years: int, config: TrainConfig, weather: object
+    ) -> QuantileModel:
         seen.append((last_day, pd.Timestamp(load.index.max())))
         return train(load, last_day, years, config)
 
@@ -137,7 +139,9 @@ def test_backtest_retrains_every_few_weeks(
 ) -> None:
     seen: list[date] = []
 
-    def spy(load: pd.Series, last_day: date, years: int, config: TrainConfig) -> QuantileModel:
+    def spy(
+        load: pd.Series, last_day: date, years: int, config: TrainConfig, weather: object
+    ) -> QuantileModel:
         seen.append(last_day)
         return train(load, last_day, years, config)
 
