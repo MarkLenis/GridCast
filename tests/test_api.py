@@ -365,6 +365,7 @@ def test_openapi_lists_every_endpoint(make_service: MakeService) -> None:
         "/healthz",
         "/readyz",
         "/v1/forecasts/{day}",
+        "/v1/forecasts/{day}/elia",
         "/v1/charging-windows/{day}",
         "/v1/model",
         "/v1/metrics/summary",

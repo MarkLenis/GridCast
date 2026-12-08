@@ -241,6 +241,13 @@ def test_gridcast_series_skips_incomplete_days() -> None:
     assert gridcast_series(index)[day].source == "backtest"
 
 
+def test_elia_forecast_for_comparison(api: TestClient) -> None:
+    body = api.get(f"/v1/forecasts/{LAST}/elia").json()
+    assert (body["source"], body["model_version"], body["degraded"]) == ("elia", "day_ahead", False)
+    assert len(body["intervals"]) == 96
+    assert api.get("/v1/forecasts/tomorrow/elia").status_code == 404
+
+
 # Quality per day
 
 
@@ -325,7 +332,7 @@ def test_export_matches_the_live_api(
     index = json.loads((tmp_path / INDEX_FILE).read_text())
     assert json.loads((tmp_path / META_FILE).read_text()) == meta
     assert "/v1/model" not in index  # no model in this service
-    assert meta["missing"] == {}
+    assert list(meta["missing"]) == ["/v1/forecasts/tomorrow/elia"]  # not published yet
     assert meta["files"] == len(index) >= 20
     for path, file in index.items():
         live = api.get(path)

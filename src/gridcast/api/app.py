@@ -93,6 +93,11 @@ def create_app(service: ForecastService, settings: Settings) -> FastAPI:
     def forecast(day: DayParam) -> ForecastOut:
         return views.forecast(service, day)
 
+    @v1.get("/forecasts/{day}/elia", response_model=ForecastOut, responses={404: {"model": Health}})
+    def elia_forecast(day: DayParam) -> ForecastOut:
+        """Elia's own forecast for the day, to compare with ours; not a fallback answer."""
+        return views.elia_forecast(service, day)
+
     @v1.get("/charging-windows/{day}", response_model=ChargingWindowsOut)
     def charging_windows(
         day: DayParam,

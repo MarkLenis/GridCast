@@ -111,6 +111,7 @@ variable `DAILY_ENABLED=true` is set and need:
 | Endpoint | Returns |
 |---|---|
 | `GET /v1/forecasts/{day}` | P10/P50/P90 per interval of a local day (`YYYY-MM-DD`, `today`, `tomorrow`), with `source`, `model_version`, `method`, `issued_at`, `degraded` |
+| `GET /v1/forecasts/{day}/elia` | Elia's own forecast for the day (day-ahead, most recent or week-ahead), to compare with ours; 404 before Elia publishes it |
 | `GET /v1/charging-windows/{day}?hours=3&count=3` | non-overlapping windows with the lowest (`best`) and highest (`peak`) expected load |
 | `GET /v1/metrics/charging-windows?days=14&hours=3` | per series and day: measured load in the recommended window minus the best window (MW) and hit rate |
 | `GET /v1/metrics/summary?days=28` | MAE, RMSE, coverage, pinball, skill vs naive and MAE by day type per series |

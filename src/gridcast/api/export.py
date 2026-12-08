@@ -53,6 +53,8 @@ def requests(service: ForecastService, settings: Settings) -> list[Request]:
     found = [
         Request("/v1/forecasts/tomorrow", "forecasts/tomorrow.json",
                 partial(views.forecast, service, "tomorrow")),
+        Request("/v1/forecasts/tomorrow/elia", "forecasts/tomorrow-elia.json",
+                partial(views.elia_forecast, service, "tomorrow")),
         Request("/v1/status", "status.json", partial(views.status, service, lag)),
         Request(f"/v1/runs?days={RUN_DAYS}", "runs.json", partial(views.runs, service, RUN_DAYS)),
         Request("/v1/decisions", "decisions.json", partial(views.decisions, service, 100)),

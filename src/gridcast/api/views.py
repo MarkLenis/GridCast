@@ -14,6 +14,7 @@ import pandas as pd
 from fastapi import HTTPException
 
 from gridcast.api.chain import MODEL_SOURCE, ForecastService, ServedForecast
+from gridcast.api.chain import elia_forecast as chain_elia_forecast
 from gridcast.api.quality import error_summary, window_summary
 from gridcast.api.schemas import (
     ChargingWindowsOut,
@@ -54,6 +55,7 @@ from gridcast.domain.contract import (
     local_day_bounds,
 )
 from gridcast.domain.windows import Window, pick_windows
+from gridcast.errors import InsufficientDataError
 
 INTERVALS_PER_HOUR = 4
 MAX_HISTORY_DAYS = 1_000
@@ -99,6 +101,26 @@ def forecast_out(served: ServedForecast) -> ForecastOut:
 
 def forecast(service: ForecastService, day: str) -> ForecastOut:
     return forecast_out(service.forecast(resolve_day(service, day)))
+
+
+def elia_forecast(service: ForecastService, day: str) -> ForecastOut:
+    """Elia's own forecast for a day, for comparison: day-ahead, most recent or week-ahead."""
+    target = resolve_day(service, day)
+    run = ForecastRun(target)
+    load = service.store.load(*local_day_bounds(target))
+    try:
+        version, rows = chain_elia_forecast(run, load)
+    except InsufficientDataError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    return ForecastOut(
+        target_day=target,
+        source=ELIA_SOURCE,
+        model_version=version,
+        method="stored",
+        degraded=False,
+        issued_at=None,
+        intervals=[Interval(**row.model_dump()) for row in rows],
+    )
 
 
 def _window(window: Window) -> WindowOut:
