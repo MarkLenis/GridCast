@@ -42,7 +42,8 @@ jobs:
       - name: Champion model
         id: model
         run: |
-          az extension add --name ml --upgrade --yes --only-show-errors
+          # ml 2.43+ (azure-ai-ml 1.33+) breaks job and model downloads (BatchGetResolvedUrisDto).
+          az extension add --name ml --version 2.42.0 --upgrade --yes --only-show-errors
           az configure --defaults group="$AZURE_RESOURCE_GROUP" workspace="$AZURE_ML_WORKSPACE"
           models=$(az ml model list --name "$MODEL_NAME" -o json --only-show-errors 2> /dev/null || echo '[]')
           reference=$(echo "$models" | uv run gridcast pipeline reference)
