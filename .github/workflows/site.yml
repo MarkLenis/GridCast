@@ -61,6 +61,7 @@ jobs:
         env:
           GRIDCAST_MODEL_VERSION: ${{ steps.model.outputs.version }}
           MODEL_DIR: ${{ steps.model.outputs.dir }}
+        shell: bash
         run: |
           [ -n "$GRIDCAST_MODEL_VERSION" ] || unset GRIDCAST_MODEL_VERSION
           mkdir -p .data
@@ -93,18 +94,23 @@ jobs:
           --static-website --index-document index.html --404-document 404.html -o none
 
       # build.format "file" makes /forecast.html; an extension-less copy serves /forecast.
+      # A page that is also a folder (/system) resolves to the folder's index.html.
       - name: Upload
         run: |
-          (cd web/dist && find . -name '*.html' ! -name index.html ! -name 404.html) |
-            while read -r f; do
-              mkdir -p ".data/pages/$(dirname "$f")"
-              cp "web/dist/$f" ".data/pages/${f%.html}"
-            done
           az storage blob upload-batch --account-name "$STORAGE_ACCOUNT" --auth-mode login \
             -d '$web' -s web/dist --overwrite --only-show-errors -o none
-          az storage blob upload-batch --account-name "$STORAGE_ACCOUNT" --auth-mode login \
-            -d '$web' -s .data/pages --overwrite --content-type "text/html; charset=utf-8" \
-            --only-show-errors -o none
+          cd web/dist
+          find . -name '*.html' ! -name index.html ! -name 404.html | sed 's|^\./||' |
+            while read -r f; do
+              page=${f%.html}
+              names=("$page")
+              [ -d "$page" ] && names+=("$page/index.html")
+              for name in "${names[@]}"; do
+                az storage blob upload --account-name "$STORAGE_ACCOUNT" --auth-mode login \
+                  -c '$web' -n "$name" -f "$f" --overwrite \
+                  --content-type "text/html; charset=utf-8" --only-show-errors -o none
+              done
+            done
 
       - name: Site URL
         run: |
