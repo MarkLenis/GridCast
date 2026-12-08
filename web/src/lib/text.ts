@@ -85,3 +85,24 @@ export function decisionRow(d: Decision): DecisionRow {
   const model = d.features ? `${d.features}${version && version !== d.features ? `, registered ${version}` : ""}` : (version ?? "–");
   return { date: shortDate(d.decided_at), decision: KIND[d.kind] ?? d.kind, model, numbers, reason, url: d.run_url };
 }
+
+// --- API samples -----------------------------------------------------------------
+
+/** A response shortened for reading: the first item of each list, then "… N more";
+ * decimals rounded to one place. */
+export function sampleJson(value: unknown, indent = ""): string {
+  const next = indent + "  ";
+  if (Array.isArray(value)) {
+    if (!value.length) return "[]";
+    const items = [next + sampleJson(value[0], next)];
+    if (value.length > 1) items.push(`${next}… ${value.length - 1} more`);
+    return `[\n${items.join(",\n")}\n${indent}]`;
+  }
+  if (value && typeof value === "object") {
+    const entries = Object.entries(value);
+    if (!entries.length) return "{}";
+    return `{\n${entries.map(([k, v]) => `${next}${JSON.stringify(k)}: ${sampleJson(v, next)}`).join(",\n")}\n${indent}}`;
+  }
+  if (typeof value === "number" && !Number.isInteger(value)) return String(Math.round(value * 10) / 10);
+  return JSON.stringify(value) ?? "null";
+}

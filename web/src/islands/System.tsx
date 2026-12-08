@@ -68,7 +68,7 @@ function Canary({ live, decisions }: { live: boolean; decisions: Decisions | nul
   if (!live) {
     return (
       <div className="stack gap-12">
-        <div style={{ fontSize: 15 }}>
+        <div style={{ fontSize: 16 }}>
           {promoted ? `Last promotion · ${shortDate(promoted.decided_at)}: ${promoted.summary}` : "No candidate has gone through a canary yet."}
         </div>
         <div className="sm muted">The live split appears here when the API is on.</div>
@@ -81,7 +81,7 @@ function Canary({ live, decisions }: { live: boolean; decisions: Decisions | nul
       <div className="canary">
         {entries.length ? entries.map(([k, n], i) => <i key={k} style={{ flex: n, background: shades[i % shades.length] }} />) : <i style={{ flex: 1, background: "var(--color-neutral-200)" }} />}
       </div>
-      <div className="row wrap gap-20" style={{ fontSize: 15 }}>
+      <div className="row wrap gap-20" style={{ fontSize: 16 }}>
         {entries.map(([k, n], i) => (
           <span key={k} className="row gap-8">
             <i className="sw-sq" style={{ background: shades[i % shades.length] }} />
@@ -128,7 +128,7 @@ export default function System() {
       </div>
 
       {compact ? (
-        <div className="flow-v">
+        <div className={`flow-v${site?.mode === "live" ? " live" : ""}`}>
           <i className="rail" />
           <i className="dot" />
           {FLOW.map(([t, s]) => (
@@ -156,7 +156,7 @@ export default function System() {
             </div>
           ))}
         </div>
-        <div className="travel">
+        <div className={`travel${site?.mode === "live" ? " live" : ""}`}>
           <i />
         </div>
       </div>

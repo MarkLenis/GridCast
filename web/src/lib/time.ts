@@ -30,5 +30,12 @@ export const pct = (v: number | null | undefined) => (v == null ? "–" : `${Mat
 export const signed = (v: number | null | undefined) =>
   v == null ? "–" : `${v >= 0 ? "+" : "−"}${Math.abs(v).toFixed(2)}`;
 
+const offsetFmt = new Intl.DateTimeFormat("en-GB", { timeZone: TZ, timeZoneName: "shortOffset" });
+/** Brussels' offset on a day, "UTC+1" or "UTC+2". */
+export function utcOffset(day: string): string {
+  const name = offsetFmt.formatToParts(dayDate(day)).find((p) => p.type === "timeZoneName")?.value ?? "GMT+1";
+  return name.replace("GMT", "UTC");
+}
+
 /** "v2" for a model version; registry numbers such as "3" read "v3". */
 export const versionLabel = (v: string | null | undefined) => (v == null ? "–" : /^v/i.test(v) ? v : `v${v}`);

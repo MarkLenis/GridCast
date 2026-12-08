@@ -17,6 +17,20 @@ const links = [
   { key: "quality", href: "/quality", label: "Quality" },
   { key: "system", href: "/system", label: "System" },
 ];
+// The phone menu also lists each section's tabs.
+const subLinks: Record<string, { href: string; label: string }[]> = {
+  quality: [
+    { href: "/quality", label: "Quality" },
+    { href: "/model", label: "Model" },
+  ],
+  system: [
+    { href: "/system", label: "How it runs" },
+    { href: "/system/architecture", label: "Architecture" },
+    { href: "/system/api", label: "API" },
+    { href: "/system/about", label: "About" },
+  ],
+};
+const here = Astro.url.pathname.replace(/\.html$/, "").replace(/\/$/, "") || "/";
 ---
 
 <!doctype html>
@@ -38,10 +52,35 @@ const links = [
         </div>
         <details class="menu">
           <summary aria-label="Menu">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16" /><path d="M4 12h16" /><path d="M4 18h16" /></svg>
+            <svg class="open-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16" /><path d="M4 12h16" /><path d="M4 18h16" /></svg>
+            <svg class="close-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12" /><path d="M18 6 6 18" /></svg>
           </summary>
           <div class="menu-panel">
-            {links.map((l) => <a href={l.href} aria-current={l.key === current ? "page" : undefined}>{l.label}</a>)}
+            <div class="menu-head">
+              <a class="nav-brand" href="/">GridCast</a>
+              <ModeBadge client:load />
+            </div>
+            <div class="menu-groups">
+              {
+                links.map((l) => (
+                  <div class="menu-group">
+                    <a class="menu-main" href={l.href} aria-current={l.key === current ? "page" : undefined}>
+                      {l.label}
+                    </a>
+                    {subLinks[l.key] && (
+                      <div class="menu-sub">
+                        {subLinks[l.key].map((s) => (
+                          <a href={s.href} aria-current={s.href === here ? "page" : undefined}>
+                            {s.label}
+                          </a>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))
+              }
+            </div>
+            <Footer client:load short />
           </div>
         </details>
       </nav>

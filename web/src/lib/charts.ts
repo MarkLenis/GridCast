@@ -6,7 +6,7 @@ import { clock, dowDate, mw, shortDate } from "./time";
 type Window = { start: string; end: string; mean_p50_mw: number };
 type Opt = Record<string, unknown>;
 
-const AXIS_TEXT = { color: C.neutral700, fontFamily: FONT_BODY, fontSize: 12 };
+const AXIS_TEXT = { color: C.neutral700, fontFamily: FONT_BODY, fontSize: 13 };
 const tooltipBox = {
   backgroundColor: C.bg,
   borderColor: C.neutral700,
@@ -16,13 +16,13 @@ const tooltipBox = {
   extraCssText: "border-radius:0;box-shadow:0 3px 10px rgba(43,43,45,.16);",
 };
 const big = (text: string) =>
-  `<div style="font-family:${FONT_HEADING};font-weight:600;font-size:24px;line-height:1.1">${text}</div>`;
+  `<div style="font-family:${FONT_HEADING};font-weight:600;font-size:25px;line-height:1.1">${text}</div>`;
 const quiet = (text: string) => `<div style="color:${C.neutral700}">${text}</div>`;
 
-/** Diagonal hatching that marks backtest days, as in the design (1 px line every 7 px). */
-const HATCH_SVG =
-  "<svg xmlns='http://www.w3.org/2000/svg' width='7' height='7'><path d='M-1 8 8 -1' stroke='rgba(29,31,32,0.16)' stroke-width='1'/><path d='M6 8 8 6M-1 1 1 -1' stroke='rgba(29,31,32,0.16)' stroke-width='1'/></svg>";
-export const HATCH = { image: `data:image/svg+xml;utf8,${encodeURIComponent(HATCH_SVG)}`, repeat: "repeat" };
+/** The flat tint that marks backtest days: the text colour at 6 %. */
+export const BACKTEST_TINT = "rgba(29,31,32,0.06)";
+/** The backtest label shows only where the tinted span is wide enough to hold it. */
+export const showBacktestLabel = (fraction: number) => fraction >= 0.15;
 
 /** A y range in whole thousands around the values, at least 6,000 MW tall. */
 export function yRange(values: (number | null | undefined)[]): [number, number] {
@@ -41,14 +41,14 @@ export function yRange(values: (number | null | undefined)[]): [number, number] 
   return [low, high];
 }
 
-const yAxis = ([min, max]: [number, number], compact: boolean) => ({
+const yAxis = ([min, max]: [number, number]) => ({
   type: "value",
   min,
   max,
   interval: (max - min) / 3,
   axisLabel: {
     ...AXIS_TEXT,
-    fontSize: compact ? 11 : 12,
+    fontSize: 13,
     inside: true,
     verticalAlign: "bottom",
     padding: [0, 4, 1, 4],
@@ -90,27 +90,47 @@ export function dayOption({ forecast, elia, best, peak, ranked, compact = false,
   const iPeak = p50.indexOf(Math.max(...p50));
   const iLow = p50.indexOf(Math.min(...p50));
 
-  const area = (w: Window, fill: string, opacity: number, label?: string) => {
+  // A thin bar for lower-ranked windows: best ones along the top, peaks along the bottom.
+  const bar = (range[1] - range[0]) * (8 / 120);
+  const area = (w: Window, fill: string, opacity: number, label?: string, y?: [number, number]) => {
     const a = windowIndex(rows, w.start);
     const b = Math.min(n - 1, a + Math.round((new Date(w.end).getTime() - new Date(w.start).getTime()) / 900_000) - 1);
+    const rank = label != null && label.length < 3;
     return [
       {
         xAxis: a,
+        ...(y ? { yAxis: y[0] } : {}),
         itemStyle: { color: fill, opacity },
         label: label
-          ? { show: true, position: "insideTop", color: fill === C.tealFill ? C.tealText : C.amberText, fontFamily: label.length < 3 ? FONT_HEADING : FONT_BODY, fontWeight: label.length < 3 ? 600 : 500, fontSize: label.length < 3 ? 16 : compact ? 11 : 12, formatter: label }
+          ? {
+              show: true,
+              position: "insideTop",
+              distance: rank ? 12 : 5,
+              color: fill === C.tealFill ? C.tealText : C.amberText,
+              fontFamily: rank ? FONT_HEADING : FONT_BODY,
+              fontWeight: rank ? 600 : 500,
+              fontSize: rank ? 16 : 13,
+              formatter: label,
+            }
           : { show: false },
       },
-      { xAxis: b },
+      { xAxis: b, ...(y ? { yAxis: y[1] } : {}) },
     ];
   };
   const areas: unknown[] = [];
   if (ranked) {
-    ranked.best.forEach((w, i) => areas.push(area(w, C.tealFill, i ? 0.3 : 0.6, String(i + 1))));
-    ranked.peak.forEach((w, i) => areas.push(area(w, C.amberFill, i ? 0.3 : 0.6, String(i + 1))));
+    // The first window fills the height; the others are a thin bar, with the rank on a clear span.
+    const ranks = (list: Window[], fill: string, y: [number, number]) =>
+      list.forEach((w, i) => {
+        if (!i) return areas.push(area(w, fill, 0.6, "1"));
+        areas.push(area(w, fill, 1, undefined, y));
+        areas.push(area(w, fill, 0, String(i + 1)));
+      });
+    ranks(ranked.best, C.tealFill, [range[1] - bar, range[1]]);
+    ranks(ranked.peak, C.amberFill, [range[0], range[0] + bar]);
   } else {
     if (best) areas.push(area(best, C.tealFill, 0.6, "Charge"));
-    if (peak) areas.push(area(peak, C.amberFill, 0.6));
+    if (peak) areas.push(area(peak, C.amberFill, 0.6, compact ? undefined : "Avoid"));
   }
 
   const markLabel = (color: string) => ({
@@ -118,7 +138,7 @@ export function dayOption({ forecast, elia, best, peak, ranked, compact = false,
     color,
     fontFamily: FONT_BODY,
     fontWeight: 500,
-    fontSize: compact ? 11 : 13,
+    fontSize: 13,
     backgroundColor: C.bg,
     padding: [1, 4],
   });
@@ -162,9 +182,9 @@ export function dayOption({ forecast, elia, best, peak, ranked, compact = false,
       boundaryGap: false,
       axisLine: { lineStyle: { color: C.divider } },
       axisTick: { show: false },
-      axisLabel: { ...AXIS_TEXT, fontSize: compact ? 11 : 12, interval: (i: number) => ticks.has(i) || i === n - 1, formatter: (v: string, i: number) => (i === n - 1 ? "24:00" : v), showMaxLabel: true, alignMaxLabel: "right", alignMinLabel: "left" },
+      axisLabel: { ...AXIS_TEXT, interval: (i: number) => ticks.has(i) || i === n - 1, formatter: (v: string, i: number) => (i === n - 1 ? "24:00" : v), showMaxLabel: true, alignMaxLabel: "right", alignMinLabel: "left" },
     },
-    yAxis: { ...yAxis(range, compact), show: !bare, splitLine: { show: !bare, lineStyle: { color: C.divider } } },
+    yAxis: { ...yAxis(range), show: !bare, splitLine: { show: !bare, lineStyle: { color: C.divider } } },
     tooltip: bare
       ? { show: false }
       : {
@@ -209,7 +229,7 @@ function eventMarks(points: { name: string; x: number | string; frac: number }[]
           color: C.neutral900,
           fontWeight: 500,
           fontFamily: FONT_BODY,
-          fontSize: 12,
+          fontSize: 13,
           backgroundColor: C.bg,
           padding: [1, 5],
           formatter: p.name,
@@ -267,6 +287,7 @@ export function pastOption({ history: h, elia, marks, compact = false, highlight
     );
   }
   if (elia) s.push({ name: "Elia", type: "line", data: zip(eliaDa.p50), symbol: "none", lineStyle: { color: C.neutral600, width: 1.25, type: [5, 4] } });
+  if (elia && daily) s.push({ name: "Elia peak", type: "line", data: zip(eliaDa.peak ?? []), symbol: "none", lineStyle: { color: C.neutral600, width: 1.25, type: [5, 4] } });
   if (daily) {
     s.push({ name: "Measured peak", type: "line", data: zip(measured.peak ?? []), symbol: "none", lineStyle: { color: C.text, width: 2 } });
     s.push({ name: "GridCast peak", type: "line", data: zip(ours.peak ?? []), symbol: "none", lineStyle: { color: C.accent500, width: 1.5 } });
@@ -297,8 +318,8 @@ export function pastOption({ history: h, elia, marks, compact = false, highlight
       btEnd != null
         ? {
             silent: true,
-            itemStyle: { color: HATCH },
-            label: { show: !compact || lastBacktest / h.days.length > 0.2, position: "insideTopRight", color: C.neutral900, fontWeight: 500, fontFamily: FONT_BODY, fontSize: compact ? 11 : 12, formatter: daily || h.days.length > 7 ? "backtest" : "backtest, computed after the fact" },
+            itemStyle: { color: BACKTEST_TINT },
+            label: { show: showBacktestLabel((lastBacktest + 1) / h.days.length), position: "insideTopRight", color: C.neutral900, fontWeight: 500, fontFamily: FONT_BODY, fontSize: 13, formatter: daily || h.days.length > 7 ? "backtest" : "backtest, computed after the fact" },
             data: [[{ xAxis: x[0] }, { xAxis: btEnd }]],
           }
         : undefined,
@@ -323,13 +344,12 @@ export function pastOption({ history: h, elia, marks, compact = false, highlight
       splitLine: { show: false },
       axisLabel: {
         ...AXIS_TEXT,
-        fontSize: compact ? 11 : 12,
         hideOverlap: true,
         formatter: (v: number) => (h.days.length <= 1 ? clock(new Date(v)) : shortDate(new Date(v))),
       },
       minInterval: h.days.length <= 1 ? 6 * 3_600_000 : 86_400_000,
     },
-    yAxis: yAxis(range, compact),
+    yAxis: yAxis(range),
     tooltip: {
       trigger: "axis",
       axisPointer: { type: "line", lineStyle: { color: C.text, width: 1 } },
@@ -341,7 +361,7 @@ export function pastOption({ history: h, elia, marks, compact = false, highlight
         const tag = day.gridcast?.backtest ? " · backtest" : "";
         const lines = [quiet(when + tag), big(`${mw(measured.p50[i])} MW measured`), quiet(`GridCast ${mw(ours.p50[i])} MW` + (!daily && ours.p10 ? ` (P10–P90 ${mw(ours.p10[i])}–${mw(ours.p90![i])})` : ""))];
         if (daily) lines.push(quiet(`Peak: measured ${mw(measured.peak?.[i])}, GridCast ${mw(ours.peak?.[i])} MW`));
-        if (elia) lines.push(quiet(`Elia ${mw(eliaDa.p50[i])} MW`));
+        if (elia) lines.push(quiet(daily ? `Elia: mean ${mw(eliaDa.p50[i])}, peak ${mw(eliaDa.peak?.[i])} MW` : `Elia ${mw(eliaDa.p50[i])} MW`));
         return lines.join("");
       },
     },
@@ -389,21 +409,22 @@ export interface QualityPoint {
   backtest: boolean;
   mae: number | null;
   elia: number | null;
+  week: number | null;
   naive: number | null;
 }
 
-/** MAE per day of GridCast, Elia's day-ahead forecast and the naive baseline. */
+/** MAE per day of GridCast, Elia's day-ahead and week-ahead forecasts and the naive baseline. */
 export function qualityOption(points: QualityPoint[], marks: Mark[], compact = false): Opt {
   const days = points.map((p) => p.day);
   const top = Math.max(800, Math.ceil(Math.max(...points.flatMap((p) => [p.mae ?? 0, p.elia ?? 0])) / 200) * 200);
   const lastBt = points.map((p) => p.backtest).lastIndexOf(true);
-  const line = (key: "mae" | "elia" | "naive", color: string, width: number, dash?: number[]) => ({
+  const line = (key: "mae" | "elia" | "week" | "naive", color: string, width: number, dash?: number[]) => ({
     name: key,
     type: "line",
     data: points.map((p) => p[key]),
     symbol: "none",
     connectNulls: false,
-    lineStyle: { color, width, type: dash ?? "solid" },
+    lineStyle: { color, width, type: dash ?? "solid", cap: "round" },
   });
   const ours = line("mae", C.accent700, 2);
   return {
@@ -417,24 +438,25 @@ export function qualityOption(points: QualityPoint[], marks: Mark[], compact = f
       axisTick: { show: false },
       axisLabel: { ...AXIS_TEXT, hideOverlap: true, formatter: (d: string) => shortDate(d + "T12:00:00Z") },
     },
-    yAxis: { ...yAxis([0, top], compact), interval: top / 2 },
+    yAxis: { ...yAxis([0, top]), interval: top / 2 },
     tooltip: {
       trigger: "axis",
       axisPointer: { type: "shadow", shadowStyle: { color: "rgba(212,212,215,.6)" } },
       ...tooltipBox,
       formatter: (items: { dataIndex: number }[]) => {
         const p = points[items[0]?.dataIndex ?? 0];
-        return quiet(dowDate(p.day + "T12:00:00Z") + (p.backtest ? " · backtest" : "")) + big(`MAE ${mw(p.mae)} MW`) + quiet(`Elia ${mw(p.elia)} MW · naive ${mw(p.naive)} MW`);
+        return quiet(dowDate(p.day + "T12:00:00Z") + (p.backtest ? " · backtest" : "")) + big(`MAE ${mw(p.mae)} MW`) + quiet(`Elia day-ahead ${mw(p.elia)} · week-ahead ${mw(p.week)} · naive ${mw(p.naive)} MW`);
       },
     },
     series: [
       line("naive", C.neutral400, 1.5),
+      line("week", C.neutral700, 1.5, [1, 4]),
       line("elia", C.neutral600, 1.25, [5, 4]),
       {
         ...ours,
         markArea:
           lastBt >= 0
-            ? { silent: true, itemStyle: { color: HATCH }, label: { show: !compact || (lastBt + 1) / points.length > 0.2, position: "insideTopRight", color: C.neutral900, fontWeight: 500, fontSize: 12, formatter: "backtest" }, data: [[{ xAxis: days[0] }, { xAxis: days[lastBt] }]] }
+            ? { silent: true, itemStyle: { color: BACKTEST_TINT }, label: { show: showBacktestLabel((lastBt + 1) / points.length), position: "insideTopRight", color: C.neutral900, fontWeight: 500, fontSize: 13, formatter: "backtest" }, data: [[{ xAxis: days[0] }, { xAxis: days[lastBt] }]] }
             : undefined,
         ...eventMarks(
           marks.filter((m) => days.indexOf(m.day) > 0).map((m) => ({ name: compact ? m.short : m.label, x: m.day, frac: days.indexOf(m.day) / days.length })),

@@ -57,7 +57,7 @@ export default function Home() {
         <div className="row wrap gap-20" style={{ marginTop: 8 }}>
           <Seg options={HOURS} value={hours} onChange={setHours} label="Charging session length" className="teal-on fill" render={(h) => `${h} h`} />
           {track.length > 0 && (
-            <span className="muted" style={{ fontSize: compact ? 14 : 15, color: "var(--color-neutral-800)" }}>
+            <span style={{ fontSize: compact ? 14 : 16, color: "var(--color-neutral-800)" }}>
               The recommended window overlapped the actual best window on {hits} of the last {track.length} days.
             </span>
           )}
