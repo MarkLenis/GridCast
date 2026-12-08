@@ -65,3 +65,12 @@ jobs:
           path: .data/raw
           if-no-files-found: ignore
           retention-days: 90
+
+  # Full cycles refresh the site's snapshot (site.yml); evening ingest-only runs do not.
+  site:
+    needs: cycle
+    if: >-
+      vars.SITE_ENABLED == 'true' && (github.event_name == 'workflow_dispatch'
+      || github.event.schedule == '15 6 * * *' || github.event.schedule == '30 10 * * *')
+    uses: ./.github/workflows/site.yml
+    secrets: inherit

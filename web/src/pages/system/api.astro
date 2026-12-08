@@ -1,0 +1,42 @@
+---
+import Base from "../../layouts/Base.astro";
+import SystemTabs from "../../components/SystemTabs.astro";
+import ApiExplorer from "../../islands/ApiExplorer";
+---
+
+<Base title="API" current="system" tight description="GridCast's read-only API: routes, sample answers and how an answer is chosen.">
+  <SystemTabs current="api" />
+  <div class="stack gap-16 start">
+    <h1 class="display" style="max-width:720px">Read the forecast from your own system.</h1>
+    <p class="lead" style="max-width:760px">
+      The API is read-only and always answers. Every response says which source it came from and whether it is degraded. All timestamps are UTC.
+    </p>
+  </div>
+
+  <ApiExplorer client:load />
+
+  <div class="grid-2" style="gap:40px">
+    <div>
+      <h3 style="margin:0 0 10px">How an answer is chosen</h3>
+      <ol class="gate">
+        <li>Our model, stored by the daily cycle.</li>
+        <li>Our model, computed from the database once the data cutoff has passed.</li>
+        <li>An earlier model version stored for the day.</li>
+        <li>Elia's forecast for the day: day-ahead, most recent, else week-ahead.</li>
+        <li>The naive baseline, stored or computed.</li>
+        <li>The last answer for that day kept in memory, when the database is down.</li>
+        <li>Otherwise 503 with Retry-After.</li>
+      </ol>
+      <p class="sm muted" style="margin:12px 0 0">Steps 3 to 6 set <code>degraded</code> to true.</p>
+    </div>
+    <div>
+      <h3 style="margin:0 0 10px">For a charge-management system</h3>
+      <ol class="gate">
+        <li>After 09:00 Brussels time, request <code>/v1/charging-windows/tomorrow</code> with the session length of your vehicles.</li>
+        <li>Schedule sessions inside the first window of <code>best</code> and keep them out of the <code>peak</code> windows.</li>
+        <li>Check <code>degraded</code>. When it is true the answer came from Elia's forecast or the naive baseline, not from our model.</li>
+        <li>Convert <code>start</code> and <code>end</code> from UTC to local time before showing them to drivers.</li>
+      </ol>
+    </div>
+  </div>
+</Base>

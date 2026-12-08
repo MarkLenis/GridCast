@@ -1,0 +1,93 @@
+---
+import "../styles/industry.css";
+import "../styles/site.css";
+import ModeBadge from "../islands/ModeBadge";
+import Footer from "../islands/Footer";
+
+interface Props {
+  title: string;
+  description: string;
+  current?: "forecast" | "charging" | "quality" | "system";
+  tight?: boolean;
+}
+const { title, description, current, tight = false } = Astro.props;
+const links = [
+  { key: "forecast", href: "/forecast", label: "Forecast" },
+  { key: "charging", href: "/charging", label: "Charging" },
+  { key: "quality", href: "/quality", label: "Quality" },
+  { key: "system", href: "/system", label: "System" },
+];
+// The phone menu also lists each section's tabs.
+const subLinks: Record<string, { href: string; label: string }[]> = {
+  quality: [
+    { href: "/quality", label: "Quality" },
+    { href: "/model", label: "Model" },
+  ],
+  system: [
+    { href: "/system", label: "How it runs" },
+    { href: "/system/architecture", label: "Architecture" },
+    { href: "/system/api", label: "API" },
+    { href: "/system/about", label: "About" },
+  ],
+};
+const here = Astro.url.pathname.replace(/\.html$/, "").replace(/\/$/, "") || "/";
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content={description} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>{title === "GridCast" ? title : `${title} · GridCast`}</title>
+  </head>
+  <body>
+    <div class="shell">
+      <nav class="nav site-nav" aria-label="Main">
+        <a class="nav-brand" href="/">GridCast</a>
+        <ModeBadge client:load />
+        <div class="links">
+          {links.map((l) => <a href={l.href} aria-current={l.key === current ? "page" : undefined}>{l.label}</a>)}
+        </div>
+        <details class="menu">
+          <summary aria-label="Menu">
+            <svg class="open-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16" /><path d="M4 12h16" /><path d="M4 18h16" /></svg>
+            <svg class="close-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12" /><path d="M18 6 6 18" /></svg>
+          </summary>
+          <div class="menu-panel">
+            <div class="menu-head">
+              <a class="nav-brand" href="/">GridCast</a>
+              <ModeBadge client:load />
+            </div>
+            <div class="menu-groups">
+              {
+                links.map((l) => (
+                  <div class="menu-group">
+                    <a class="menu-main" href={l.href} aria-current={l.key === current ? "page" : undefined}>
+                      {l.label}
+                    </a>
+                    {subLinks[l.key] && (
+                      <div class="menu-sub">
+                        {subLinks[l.key].map((s) => (
+                          <a href={s.href} aria-current={s.href === here ? "page" : undefined}>
+                            {s.label}
+                          </a>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))
+              }
+            </div>
+            <Footer client:load short />
+          </div>
+        </details>
+      </nav>
+      <main class:list={["page", { tight }]}>
+        <slot />
+        <Footer client:load />
+      </main>
+    </div>
+  </body>
+</html>

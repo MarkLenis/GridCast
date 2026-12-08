@@ -4,7 +4,7 @@ from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime
-from typing import Protocol
+from typing import Any, Protocol
 
 import pandas as pd
 from sqlalchemy import Connection, Engine, create_engine, select
@@ -42,6 +42,11 @@ class Store(Protocol):
         """grid_load values with start <= interval_start < end, indexed by interval_start."""
         ...
 
+    def day_ahead_weather(self, start: datetime, end: datetime) -> pd.DataFrame:
+        """day_ahead_weather rows with start <= valid_at < end (valid_at, variable, value,
+        fetched_at)."""
+        ...
+
     def save_forecast(
         self,
         *,
@@ -55,6 +60,32 @@ class Store(Protocol):
 
     def scores(self, start: date, end: date) -> pd.DataFrame:
         """forecast_scores rows with start <= target_day <= end."""
+        ...
+
+    def forecast_range(self, first: date, last: date) -> pd.DataFrame:
+        """forecasts rows with first <= target_day <= last: target_day, source,
+        model_version, issued_at, interval_start, p10, p50, p90."""
+        ...
+
+    def forecast_series(self, first: date, last: date) -> pd.DataFrame:
+        """One row per stored series and day: target_day, source, model_version,
+        intervals, issued_at (the newest)."""
+        ...
+
+    def first_forecast_day(self, source: str) -> date | None: ...
+
+    def latest_measured(self) -> datetime | None: ...
+
+    def runs(self, since: datetime) -> list[dict[str, Any]]:
+        """pipeline_runs rows started at or after `since`, oldest first."""
+        ...
+
+    def unattended_since(self) -> datetime | None:
+        """First scheduled run after the latest run not started by the schedule."""
+        ...
+
+    def decisions(self, limit: int) -> list[dict[str, Any]]:
+        """decisions rows, latest first."""
         ...
 
 
@@ -114,6 +145,10 @@ class SqlStore:
         with self._connect() as conn:
             return repository.read_load(conn, start, end)
 
+    def day_ahead_weather(self, start: datetime, end: datetime) -> pd.DataFrame:
+        with self._connect() as conn:
+            return repository.read_day_ahead_weather(conn, start, end)
+
     def save_forecast(
         self,
         *,
@@ -139,3 +174,32 @@ class SqlStore:
     def scores(self, start: date, end: date) -> pd.DataFrame:
         with self._connect() as conn:
             return repository.read_scores(conn, start, end)
+
+    def forecast_range(self, first: date, last: date) -> pd.DataFrame:
+        with self._connect() as conn:
+            return repository.read_forecast_range(conn, first, last)
+
+    def forecast_series(self, first: date, last: date) -> pd.DataFrame:
+        with self._connect() as conn:
+            return repository.read_forecast_series(conn, first, last)
+
+    def first_forecast_day(self, source: str) -> date | None:
+        with self._connect() as conn:
+            return repository.first_forecast_day(conn, source)
+
+    def latest_measured(self) -> datetime | None:
+        with self._connect() as conn:
+            return repository.latest_measured(conn)
+
+    def runs(self, since: datetime) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            return repository.read_runs(conn, since)
+
+    def unattended_since(self) -> datetime | None:
+        with self._connect() as conn:
+            manual = repository.last_unattended_break(conn)
+            return repository.first_scheduled_run(conn, manual)
+
+    def decisions(self, limit: int) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            return repository.read_decisions(conn, limit)

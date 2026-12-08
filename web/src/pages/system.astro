@@ -1,0 +1,10 @@
+---
+import Base from "../layouts/Base.astro";
+import SystemTabs from "../components/SystemTabs.astro";
+import System from "../islands/System";
+---
+
+<Base title="How it runs" current="system" tight description="GridCast's scheduled runs, model decisions and canary, as logged.">
+  <SystemTabs current="runs" />
+  <System client:load />
+</Base>

@@ -12,6 +12,7 @@ in Switzerland North. CI only lints and builds it; deploying is a manual step.
 | `aks` | AKS, free control plane, 2 x B2s, no ingress | Only with `GRIDCAST_DEPLOY_AKS=true` |
 | `github-identity` | Managed identity with GitHub OIDC credentials | Contributor on the group, AcrPush, Blob Data Contributor |
 | `keyvault`, `monitoring` | Key Vault, Log Analytics, App Insights | Required by Azure ML; logs capped at 0.2 GB a day |
+| `staticsite` | Static Web App, Free, West Europe | Public site and its `/api` proxy; SWA is not offered in Switzerland North |
 | `budget` | Monthly budget, alerts at 50/75/90 % and forecast 100 % | Only with `GRIDCAST_BUDGET_EMAIL` set |
 
 ## Cost
@@ -25,6 +26,7 @@ Pay-as-you-go prices for Switzerland North (Azure Retail Prices API, December 20
 | AKS nodes, 2 x B2s | 2.3 EUR/day while running | Control plane only (free tier) |
 | AKS stopped | public IP, about 0.11 EUR/day; the API's LoadBalancer IP about as much again | No |
 | ML compute DS2 v2 | 0.14 EUR/h while a job runs | No |
+| Static Web App Free | 0 | Free plan, 100 GB bandwidth a month |
 
 The portal's **Free services** page lists both PostgreSQL B1ms and one Standard
 registry, so the sizes here match that allowance; do not raise PostgreSQL above
@@ -49,6 +51,7 @@ az provider register --namespace Microsoft.OperationalInsights
 az provider register --namespace Microsoft.Insights
 az provider register --namespace Microsoft.KeyVault
 az provider register --namespace Microsoft.Storage
+az provider register --namespace Microsoft.Web
 
 az group create --name rg-gridcast --location switzerlandnorth
 
@@ -75,6 +78,8 @@ GitHub repository variables (not secrets) from the outputs:
 | `AZURE_CLIENT_ID` | `azureClientId` |
 | `AZURE_TENANT_ID` | `azureTenantId` |
 | `AZURE_SUBSCRIPTION_ID` | `azureSubscriptionId` |
+| `AZURE_RESOURCE_GROUP` | `resourceGroup` |
+| `AZURE_STATIC_SITE` | `staticSite` (default `swa-gridcast`) |
 
 Workflows sign in with `azure/login@v2` and `permissions: id-token: write`.
 Sign-in is allowed from the `main` branch and from jobs that use the GitHub
@@ -107,6 +112,18 @@ Redeploying with `GRIDCAST_DEPLOY_AKS` unset leaves an existing cluster alone.
 The `deploy` workflow installs Argo Rollouts and the API; after `az aks start`, run it
 again to finish a rollout that was pending while the cluster was stopped
 ([`k8s/README.md`](../k8s/README.md)).
+
+## Site
+
+The `site` workflow exports the snapshot (`gridcast site-export`), builds `web/` and
+uploads it with the Static Web App's deployment token, which it reads at run time.
+It runs after every full `daily` cycle, on pushes to `web/` and by hand; set the
+repository variable `SITE_ENABLED=true` to turn the automatic runs on.
+
+Live mode needs the API: set the variable `GRIDCAST_SITE_API_URL` (the AKS service
+address) and the secret `GRIDCAST_API_KEY`. The workflow copies them into the app
+settings that the site's function reads; without the URL it removes them and the
+site shows the snapshot. The public address is the `siteUrl` output.
 
 ## Tear down
 

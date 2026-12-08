@@ -113,6 +113,21 @@ class WeatherForecast(Base):
     fetched_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
+class DayAheadWeather(Base):
+    """National day-ahead weather per hour (`domain.weather` names), first fetch kept.
+
+    Filled by the daily `weather` step; a value fetched after its day's issue time
+    is not used for that day.
+    """
+
+    __tablename__ = "day_ahead_weather"
+
+    valid_at: Mapped[datetime] = mapped_column(UtcDateTime, primary_key=True)
+    variable: Mapped[str] = mapped_column(String(32), primary_key=True)
+    value: Mapped[float | None] = mapped_column(Float)
+    fetched_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
 class PipelineRun(Base):
     """One execution of a pipeline command: what ran, how it was triggered, how it ended."""
 
@@ -126,5 +141,21 @@ class PipelineRun(Base):
     started_at: Mapped[datetime] = mapped_column(UtcDateTime)
     finished_at: Mapped[datetime] = mapped_column(UtcDateTime)
     target_day: Mapped[date | None] = mapped_column(Date)
+    detail: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    run_url: Mapped[str | None] = mapped_column(Text)
+
+
+class Decision(Base):
+    """A model lifecycle decision: gate verdict, registration, promotion or rollback."""
+
+    __tablename__ = "decisions"
+    __table_args__ = (Index(None, "decided_at"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    decided_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    kind: Mapped[str] = mapped_column(String(32))
+    model_version: Mapped[str | None] = mapped_column(String(64))
+    features: Mapped[str | None] = mapped_column(String(32))
+    summary: Mapped[str] = mapped_column(Text)
     detail: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     run_url: Mapped[str | None] = mapped_column(Text)

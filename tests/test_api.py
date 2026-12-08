@@ -1,6 +1,7 @@
 """API and fallback chain on an in-memory store: every step of the chain, every endpoint."""
 
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
@@ -12,8 +13,9 @@ from pydantic import SecretStr
 
 from gridcast.api.app import create_app, model_problem
 from gridcast.api.chain import ForecastService, ForecastUnavailableError, Method
-from gridcast.api.serving_model import ServingModel
+from gridcast.api.serving_model import ServingModel, trial_forecast
 from gridcast.domain.contract import TIMEZONE, day_intervals, local_day_bounds
+from gridcast.domain.weather import known_at, per_interval
 from gridcast.modeling.history import LOAD
 from gridcast.modeling.model import QuantileModel, TrainConfig
 from gridcast.modeling.training import train
@@ -363,10 +365,16 @@ def test_openapi_lists_every_endpoint(make_service: MakeService) -> None:
         "/healthz",
         "/readyz",
         "/v1/forecasts/{day}",
+        "/v1/forecasts/{day}/elia",
         "/v1/charging-windows/{day}",
         "/v1/model",
         "/v1/metrics/summary",
         "/v1/metrics/charging-windows",
+        "/v1/metrics/daily",
+        "/v1/history",
+        "/v1/runs",
+        "/v1/status",
+        "/v1/decisions",
     }
 
 
@@ -379,3 +387,65 @@ def test_cached_answer_is_marked(
     store.down = True
     body = api.get("/v1/charging-windows/tomorrow").json()
     assert (body["source"], body["degraded"]) == ("model", True)
+
+
+# Weather models
+
+WEATHER_SET = "v2"
+FLAT_WEATHER = {"temperature": 8.0, "solar": 40.0, "cloud_cover": 60.0, "wind_speed": 12.0}
+
+
+def weather_rows(first: date, last: date, fetched_at: datetime) -> pd.DataFrame:
+    stamps = pd.date_range(
+        local_day_bounds(first)[0] - timedelta(hours=1),
+        local_day_bounds(last)[1] + timedelta(hours=1),
+        freq="1h",
+    )
+    return pd.DataFrame(
+        [
+            {"valid_at": t, "variable": name, "value": value, "fetched_at": fetched_at}
+            for t in stamps
+            for name, value in FLAT_WEATHER.items()
+        ]
+    )
+
+
+@pytest.fixture(scope="module")
+def weather_model() -> ServingModel:
+    history = synthetic_history(FIRST, DAYS)
+    rows = weather_rows(FIRST, LAST, NOW - timedelta(days=1))
+    weather = per_interval(known_at(rows, NOW))
+    config = replace(CONFIG, feature_set=WEATHER_SET)
+    return ServingModel(train(history[LOAD], LAST, 1, config, weather), "v2-test")
+
+
+def test_weather_model_uses_stored_weather(
+    make_service: MakeService, load: pd.DataFrame, weather_model: ServingModel
+) -> None:
+    store = MemoryStore(load)
+    store.weather_rows = weather_rows(FIRST, TOMORROW, NOW - timedelta(hours=3))
+    served = make_service(store, weather_model).forecast(TOMORROW)
+    assert (served.source, served.method, served.degraded) == ("model", Method.COMPUTED, False)
+    assert weather_model.model.uses_weather
+
+
+def test_weather_model_falls_back_without_weather(
+    make_service: MakeService, load: pd.DataFrame, weather_model: ServingModel
+) -> None:
+    served = make_service(MemoryStore(load), weather_model).forecast(TOMORROW)
+    assert (served.source, served.degraded) == ("naive", True)
+
+
+def test_weather_fetched_after_the_issue_time_is_not_used(
+    make_service: MakeService, load: pd.DataFrame, weather_model: ServingModel
+) -> None:
+    store = MemoryStore(load)
+    past = weather_rows(FIRST, TODAY, NOW - timedelta(hours=3))
+    late = weather_rows(TOMORROW, TOMORROW, NOW + timedelta(minutes=1))
+    store.weather_rows = pd.concat([past, late], ignore_index=True)
+    served = make_service(store, weather_model).forecast(TOMORROW)
+    assert (served.source, served.degraded) == ("naive", True)
+
+
+def test_trial_forecast_of_a_weather_model(weather_model: ServingModel) -> None:
+    trial_forecast(weather_model.model)

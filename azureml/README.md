@@ -41,11 +41,15 @@ absolute checks alone: rerunning the same recipe would only reproduce the candid
 
 The snapshot always has the database layout; `gridcast snapshot --source` converts a raw
 ods001 export with `data.frames.load_frame`, the function ingestion uses, and
-`modeling.history` reads both layouts through the same `FIELDS` map.
+`modeling.history` reads both layouts through the same `FIELDS` map. With `--weather` the
+snapshot also carries day-ahead weather per interval (`gridcast weather-history`), so one data
+asset version pins both the load and the weather a weather feature set (`v2`) was trained on.
 
 ## The `train` workflow
 
-Monday 11:00 UTC and on demand. Steps: snapshot (database or Elia export) -> data asset ->
+Monday 11:00 UTC and on demand. Steps: weather history (Open-Meteo, past years cached between
+runs; if it fails the snapshot has no weather and only weatherless sets can train) ->
+snapshot (database or Elia export) -> data asset ->
 training image and environment (once per commit) -> reference model -> job spec ->
 pipeline run -> gate summary on the job page -> registration if the gate passed.
 
@@ -61,8 +65,10 @@ spec, creates nothing in Azure. With `source: elia` it needs no database either.
 
 ```bash
 # laptop, no Azure
-uv run gridcast snapshot --source data/ods001.parquet --out .data/history.parquet
-uv run gridcast pipeline backtest --history .data/history.parquet --out .data/b
+uv run gridcast weather-history --out data/weather.parquet
+uv run gridcast snapshot --source data/ods001.parquet --weather data/weather.parquet \
+  --out .data/history.parquet
+uv run gridcast pipeline backtest --history .data/history.parquet --features v2 --out .data/b
 uv run gridcast pipeline gate --candidate .data/b --out .data/e
 uv run gridcast pipeline train --history .data/history.parquet --evaluation .data/e --out .data/m
 

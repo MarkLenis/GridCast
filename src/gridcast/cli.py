@@ -17,6 +17,7 @@ from gridcast.api import cli as api_cli
 from gridcast.data import cli as data_cli
 from gridcast.modeling import commands as modeling_commands
 from gridcast.pipeline import cli as pipeline_cli
+from gridcast.pipeline import journal
 from gridcast.probe import run_probe
 from gridcast.settings import get_settings
 from gridcast.sources.elia import EliaClient
@@ -50,6 +51,7 @@ def build_parser() -> argparse.ArgumentParser:
     data_cli.register(commands)
     api_cli.register(commands)
     pipeline_cli.register(commands)
+    journal.register(commands)
     return parser
 
 

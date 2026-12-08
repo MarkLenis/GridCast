@@ -7,6 +7,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+from gridcast.data.weather_history import read_weather
 from gridcast.pipeline import registry, snapshot, steps
 from gridcast.pipeline.tracking import open_tracker
 from gridcast.settings import get_settings
@@ -25,7 +26,8 @@ def _snapshot(args: argparse.Namespace) -> int:
                 frame = snapshot.from_database(conn)
         finally:
             engine.dispose()
-    result = snapshot.write_snapshot(frame, args.out)
+    weather = read_weather(args.weather) if args.weather is not None else None
+    result = snapshot.write_snapshot(frame, args.out, weather)
     print(json.dumps(asdict(result), default=str))
     return 0
 
@@ -96,6 +98,9 @@ def register(commands: Any) -> None:
     parser.add_argument("--out", type=Path, required=True, help="Parquet file to write")
     parser.add_argument(
         "--source", type=Path, help="ods001 export to normalise instead of the database"
+    )
+    parser.add_argument(
+        "--weather", type=Path, help="weather history to add (`gridcast weather-history`)"
     )
     parser.set_defaults(handler=_snapshot)
 
