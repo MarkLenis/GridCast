@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 from datetime import date, datetime
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -57,6 +58,8 @@ class MemoryStore:
         self.forecasts = list(forecasts)
         self.score_frame = scores if scores is not None else pd.DataFrame()
         self.saved: list[StoredForecast] = []
+        self.run_rows: list[dict[str, Any]] = []
+        self.decision_rows: list[dict[str, Any]] = []
         self.down = False
 
     def _check(self) -> None:
@@ -101,3 +104,57 @@ class MemoryStore:
         if frame.empty:
             return frame
         return frame[(frame["target_day"] >= start) & (frame["target_day"] <= end)]
+
+    def forecast_range(self, first: date, last: date) -> pd.DataFrame:
+        self._check()
+        columns = ["target_day", "source", "model_version", "issued_at", "interval_start"]
+        columns += ["p10", "p50", "p90"]
+        rows = [
+            (day, f.source, f.model_version, f.issued_at, r.interval_start, r.p10, r.p50, r.p90)
+            for f in self.forecasts
+            if first <= (day := local_date(f.rows[0].interval_start)) <= last
+            for r in f.rows
+        ]
+        frame = pd.DataFrame(rows, columns=columns)
+        frame["interval_start"] = pd.to_datetime(frame["interval_start"], utc=True)
+        return frame
+
+    def forecast_series(self, first: date, last: date) -> pd.DataFrame:
+        columns = ["target_day", "source", "model_version", "intervals", "issued_at"]
+        rows = [
+            (day, f.source, f.model_version, len(f.rows), f.issued_at)
+            for f in self.forecasts
+            if first <= (day := local_date(f.rows[0].interval_start)) <= last
+        ]
+        return pd.DataFrame(rows, columns=columns)
+
+    def first_forecast_day(self, source: str) -> date | None:
+        self._check()
+        days = [local_date(f.rows[0].interval_start) for f in self.forecasts if f.source == source]
+        return min(days, default=None)
+
+    def latest_measured(self) -> datetime | None:
+        self._check()
+        measured = self.load_frame["load_mw"].dropna()
+        return None if measured.empty else pd.Timestamp(measured.index.max()).to_pydatetime()
+
+    def runs(self, since: datetime) -> list[dict[str, Any]]:
+        self._check()
+        return sorted(
+            (r for r in self.run_rows if r["started_at"] >= since), key=lambda r: r["started_at"]
+        )
+
+    def unattended_since(self) -> datetime | None:
+        self._check()
+        manual = [r["started_at"] for r in self.run_rows if r["trigger"] != "schedule"]
+        last_manual = max(manual, default=None)
+        scheduled = [
+            r["started_at"]
+            for r in self.run_rows
+            if r["trigger"] == "schedule" and (last_manual is None or r["started_at"] > last_manual)
+        ]
+        return min(scheduled, default=None)
+
+    def decisions(self, limit: int) -> list[dict[str, Any]]:
+        self._check()
+        return sorted(self.decision_rows, key=lambda r: r["decided_at"], reverse=True)[:limit]

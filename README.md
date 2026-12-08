@@ -111,13 +111,30 @@ variable `DAILY_ENABLED=true` is set and need:
 | Endpoint | Returns |
 |---|---|
 | `GET /v1/forecasts/{day}` | P10/P50/P90 per interval of a local day (`YYYY-MM-DD`, `today`, `tomorrow`), with `source`, `model_version`, `method`, `issued_at`, `degraded` |
+| `GET /v1/forecasts/{day}/elia` | Elia's own forecast for the day (day-ahead, most recent or week-ahead), to compare with ours; 404 before Elia publishes it |
 | `GET /v1/charging-windows/{day}?hours=3&count=3` | non-overlapping windows with the lowest (`best`) and highest (`peak`) expected load |
 | `GET /v1/metrics/charging-windows?days=14&hours=3` | per series and day: measured load in the recommended window minus the best window (MW) and hit rate |
 | `GET /v1/metrics/summary?days=28` | MAE, RMSE, coverage, pinball, skill vs naive and MAE by day type per series |
 | `GET /v1/model` | served model version and training metadata |
+| `GET /v1/history?days=7&resolution=15min` | measured load and every forecast series per step (`15min`, `hour`, `day` with daily peaks), and per day which of our forecasts is shown (live or backtest) with its MAE |
+| `GET /v1/metrics/daily?days=28` | scores of every series per measured day |
+| `GET /v1/runs?days=30` | workflow runs (daily, train, watchdog) with their steps, from `pipeline_runs` |
+| `GET /v1/status` | load freshness, tomorrow's stored forecast, latest run per workflow, days without manual runs |
+| `GET /v1/decisions` | gate verdicts, promotions and rollbacks, latest first |
 | `GET /healthz`, `GET /readyz` | process alive; model loaded and passed a trial forecast |
 
 `/v1/*` requires the `X-API-Key` header when `GRIDCAST_API_KEY` is set.
+`gridcast openapi` prints the schema without a database.
+
+Site snapshot: `gridcast site-export --out web/public/data [--model models/serving]` writes the
+answers the site needs with the same functions as the routes, plus `index.json` (request to
+file). With a model it computes tomorrow's forecast and stores it, like the API would.
+
+Backtest days before the daily cycle started: `gridcast backtest-import --results
+models/backtest/v2 --model-version v2` stores them as source `backtest` (never served,
+scored by `evaluate`, marked as backtest on the site). The `train` workflow records its gate
+verdict and outcome with `gridcast journal gate|run`; `gridcast journal decision` records a
+promotion or rollback.
 
 The service always answers and says how. Fallback chain for a forecast:
 

@@ -57,6 +57,9 @@ jobs:
     outputs:
       registered: ${{ steps.register.outputs.version }}
     steps:
+      - name: Start time
+        id: start
+        run: echo "at=$(date -u +%Y-%m-%dT%H:%M:%S+00:00)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
       - uses: ./.github/actions/gridcast-env
 
@@ -221,6 +224,21 @@ jobs:
         run: |
           echo "::warning::The gate rejected the candidate; nothing was registered."
           echo "Gate rejected the candidate; nothing was registered." >> "$GITHUB_STEP_SUMMARY"
+
+      # The site and /v1/decisions read the verdict from the database.
+      - name: Journal the gate decision
+        if: steps.gate.outcome == 'success' && env.GRIDCAST_DATABASE_URL != ''
+        env:
+          VERSION: ${{ steps.register.outputs.version }}
+        run: |
+          uv run gridcast journal gate --evaluation "${{ steps.gate.outputs.evaluation }}" \
+            ${VERSION:+--model-version "$VERSION"}
+
+      - name: Journal the run
+        if: ${{ always() && env.GRIDCAST_DATABASE_URL != '' && env.DRY_RUN != 'true' }}
+        run: |
+          uv run gridcast journal run --command train --started-at "${{ steps.start.outputs.at }}" \
+            --status "${{ job.status == 'success' && 'ok' || 'failed' }}" || true
 
       - name: Keep job spec and results
         if: ${{ !cancelled() }}

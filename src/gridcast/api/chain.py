@@ -112,6 +112,9 @@ class ForecastService:
         self._cache: dict[date, ServedForecast] = {}
         self._lock = threading.Lock()
 
+    def now(self) -> datetime:
+        return self._clock()
+
     def today(self) -> date:
         return local_date(self._clock())
 

@@ -14,6 +14,7 @@ from gridcast.data.frames import VALUE_COLUMNS
 from gridcast.domain.contract import QuantileForecast
 from gridcast.storage.models import (
     DayAheadWeather,
+    Decision,
     Forecast,
     ForecastScore,
     GridLoad,
@@ -27,6 +28,7 @@ SCORES = cast(Table, ForecastScore.__table__)
 WEATHER = cast(Table, WeatherForecast.__table__)
 DAY_AHEAD = cast(Table, DayAheadWeather.__table__)
 RUNS = cast(Table, PipelineRun.__table__)
+DECISIONS = cast(Table, Decision.__table__)
 
 
 @dataclass(frozen=True)
@@ -252,3 +254,79 @@ def last_run(conn: Connection, command: str) -> dict[str, Any] | None:
     )
     row = conn.execute(query).mappings().first()
     return dict(row) if row else None
+
+
+def read_forecast_range(conn: Connection, first: date, last: date) -> pd.DataFrame:
+    """Every stored forecast interval with first <= target_day <= last."""
+    columns = ["target_day", "source", "model_version", "issued_at", "interval_start"]
+    columns += ["p10", "p50", "p90"]
+    query = (
+        select(*(FORECASTS.c[column] for column in columns))
+        .where(FORECASTS.c.target_day >= first, FORECASTS.c.target_day <= last)
+        .order_by(FORECASTS.c.target_day, FORECASTS.c.source, FORECASTS.c.interval_start)
+    )
+    frame = pd.DataFrame(conn.execute(query).all(), columns=columns)
+    frame["interval_start"] = pd.to_datetime(frame["interval_start"], utc=True)
+    return frame
+
+
+def read_forecast_series(conn: Connection, first: date, last: date) -> pd.DataFrame:
+    """One row per stored series and day: target_day, source, model_version,
+    intervals, issued_at (the newest)."""
+    query = (
+        select(
+            FORECASTS.c.target_day,
+            FORECASTS.c.source,
+            FORECASTS.c.model_version,
+            func.count().label("intervals"),
+            func.max(FORECASTS.c.issued_at).label("issued_at"),
+        )
+        .where(FORECASTS.c.target_day >= first, FORECASTS.c.target_day <= last)
+        .group_by(FORECASTS.c.target_day, FORECASTS.c.source, FORECASTS.c.model_version)
+        .order_by(FORECASTS.c.target_day, FORECASTS.c.source, FORECASTS.c.model_version)
+    )
+    columns = ["target_day", "source", "model_version", "intervals", "issued_at"]
+    return pd.DataFrame(conn.execute(query).all(), columns=columns)
+
+
+def first_forecast_day(conn: Connection, source: str) -> date | None:
+    value: date | None = conn.scalar(
+        select(func.min(FORECASTS.c.target_day)).where(FORECASTS.c.source == source)
+    )
+    return value
+
+
+def read_runs(conn: Connection, since: datetime) -> list[dict[str, Any]]:
+    """pipeline_runs started at or after `since`, oldest first."""
+    query = select(RUNS).where(RUNS.c.started_at >= since).order_by(RUNS.c.started_at, RUNS.c.id)
+    return [dict(row) for row in conn.execute(query).mappings()]
+
+
+def last_unattended_break(conn: Connection) -> datetime | None:
+    """Start of the latest run not started by the schedule (manual or local)."""
+    value: datetime | None = conn.scalar(
+        select(func.max(RUNS.c.started_at)).where(RUNS.c.trigger != "schedule")
+    )
+    return value
+
+
+def first_scheduled_run(conn: Connection, since: datetime | None) -> datetime | None:
+    query = select(func.min(RUNS.c.started_at)).where(RUNS.c.trigger == "schedule")
+    if since is not None:
+        query = query.where(RUNS.c.started_at > since)
+    value: datetime | None = conn.scalar(query)
+    return value
+
+
+def record_decision(conn: Connection, **values: Any) -> None:
+    conn.execute(insert(DECISIONS).values(**values))
+
+
+def read_decisions(conn: Connection, limit: int) -> list[dict[str, Any]]:
+    """Latest decisions first."""
+    query = (
+        select(DECISIONS)
+        .order_by(DECISIONS.c.decided_at.desc(), DECISIONS.c.id.desc())
+        .limit(limit)
+    )
+    return [dict(row) for row in conn.execute(query).mappings()]

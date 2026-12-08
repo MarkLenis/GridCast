@@ -262,7 +262,8 @@ def test_daily_cycle_through_cli(
     with engine.connect() as conn:
         runs = conn.execute(select(PipelineRun.command, PipelineRun.trigger)).all()
     assert ("ingest", "schedule") in runs
-    assert len(runs) == 9
+    assert ("watchdog", "schedule") in runs
+    assert len(runs) == 10
 
 
 def test_failures_are_recorded_and_reported(
