@@ -1,9 +1,8 @@
 name: site
 
-# Builds the public site with a fresh snapshot (/data/*.json) and deploys it to
-# Azure Static Web Apps. Runs after every full `daily` cycle, on pushes that change
-# the site, and by hand. Live mode goes through the SWA function to the AKS API;
-# without GRIDCAST_SITE_API_URL the site serves the snapshot only.
+# Builds the public site with a fresh snapshot (/data/*.json) and uploads it to the
+# storage account's static website. Runs after every full `daily` cycle, on pushes
+# that change the site, and by hand. Snapshot mode only until the API is public.
 on:
   push:
     branches: [main]
@@ -22,12 +21,12 @@ env:
   AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
   AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
   AZURE_ML_WORKSPACE: ${{ vars.AZURE_ML_WORKSPACE || 'mlw-gridcast' }}
-  STATIC_SITE: ${{ vars.AZURE_STATIC_SITE || 'swa-gridcast' }}
+  STORAGE_ACCOUNT: ${{ vars.AZURE_STORAGE_ACCOUNT }}
   MODEL_NAME: gridcast
 
 jobs:
   deploy:
-    # Starts once the Static Web App exists and SITE_ENABLED is set.
+    # Starts once AZURE_STORAGE_ACCOUNT and SITE_ENABLED are set.
     if: vars.SITE_ENABLED == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     environment: azure
@@ -86,38 +85,29 @@ jobs:
           npm ci
           npm run build
 
-      # The function reads these at runtime; the key never reaches the browser.
-      - name: API settings
-        env:
-          API_URL: ${{ vars.GRIDCAST_SITE_API_URL }}
-          API_KEY: ${{ secrets.GRIDCAST_API_KEY }}
-        run: |
-          if [ -n "$API_URL" ]; then
-            az staticwebapp appsettings set -n "$STATIC_SITE" -g "$AZURE_RESOURCE_GROUP" \
-              --setting-names "GRIDCAST_API_URL=$API_URL" "GRIDCAST_API_KEY=$API_KEY" -o none
-          else
-            az staticwebapp appsettings delete -n "$STATIC_SITE" -g "$AZURE_RESOURCE_GROUP" \
-              --setting-names GRIDCAST_API_URL GRIDCAST_API_KEY -o none 2> /dev/null || true
-          fi
+      # Azure for Students allows no Static Web Apps region, so the site is the storage
+      # account's static website. It has no /api proxy: the pages fall back to the snapshot.
+      - name: Static website
+        run: >
+          az storage blob service-properties update --account-name "$STORAGE_ACCOUNT"
+          --static-website --index-document index.html --404-document 404.html -o none
 
-      - name: Deployment token
-        id: token
+      # build.format "file" makes /forecast.html; an extension-less copy serves /forecast.
+      - name: Upload
         run: |
-          token=$(az staticwebapp secrets list -n "$STATIC_SITE" -g "$AZURE_RESOURCE_GROUP" \
-            --query properties.apiKey -o tsv)
-          echo "::add-mask::$token"
-          echo "value=$token" >> "$GITHUB_OUTPUT"
-
-      - name: Deploy
-        id: deploy
-        uses: Azure/static-web-apps-deploy@v1
-        with:
-          azure_static_web_apps_api_token: ${{ steps.token.outputs.value }}
-          action: upload
-          app_location: web/dist
-          api_location: web/api
-          output_location: ""
-          skip_app_build: true
+          (cd web/dist && find . -name '*.html' ! -name index.html ! -name 404.html) |
+            while read -r f; do
+              mkdir -p ".data/pages/$(dirname "$f")"
+              cp "web/dist/$f" ".data/pages/${f%.html}"
+            done
+          az storage blob upload-batch --account-name "$STORAGE_ACCOUNT" --auth-mode login \
+            -d '$web' -s web/dist --overwrite --only-show-errors -o none
+          az storage blob upload-batch --account-name "$STORAGE_ACCOUNT" --auth-mode login \
+            -d '$web' -s .data/pages --overwrite --content-type "text/html; charset=utf-8" \
+            --only-show-errors -o none
 
       - name: Site URL
-        run: echo "Deployed to ${{ steps.deploy.outputs.static_web_app_url }}" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          url=$(az storage account show -n "$STORAGE_ACCOUNT" -g "$AZURE_RESOURCE_GROUP" \
+            --query primaryEndpoints.web -o tsv)
+          echo "Deployed to $url" >> "$GITHUB_STEP_SUMMARY"

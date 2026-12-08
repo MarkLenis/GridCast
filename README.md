@@ -47,8 +47,7 @@ flowchart LR
     AML --> SITE
     PG --> API
     PG --> SITE
-    API <--> SWA["Azure Static Web Apps\nAstro UI + /api proxy + static snapshot"]
-    SITE --> SWA
+    SITE --> WEB["Storage static website\nAstro UI + daily snapshot"]
 ```
 
 One CLI package (`gridcast`) and one multi-stage [`Dockerfile`](Dockerfile) power every stage. Pure domain logic in [`src/gridcast/domain/`](src/gridcast/domain/) has zero I/O, and shared state lives in PostgreSQL and Blob Storage so daily ingestion, scoring, training, and the static snapshot site keep running even when AKS is stopped.
@@ -108,17 +107,17 @@ Deep dives: [`docs/model-v1.md`](docs/model-v1.md) · [`docs/model-v2.md`](docs/
 | [`daily.yml`](.github/workflows/daily.yml) | `06:15`/`10:30` UTC; `22:55`/`23:10` Brussels | Alembic migrate, idempotent `ods001`/`ods002` ingest + Blob archival + Pandera validation, weather, naive, evaluate, triggers `site.yml` |
 | [`watchdog.yml`](.github/workflows/watchdog.yml) | `12:00` UTC daily | Verifies fresh load, tomorrow's forecast/weather, and daily completion; opens/updates `watchdog` issue on failure |
 | [`train.yml`](.github/workflows/train.yml) | Monday `11:00` UTC & manual | Weather history, `gridcast-history` data asset, `gridcast-train` env/image, AML `backtest -> gate -> train`, registers `stage=challenger` on pass |
-| [`site.yml`](.github/workflows/site.yml) | After `daily` & `web/` pushes | Exports snapshot via `gridcast site-export`, builds `web/`, deploys to Azure Static Web Apps |
+| [`site.yml`](.github/workflows/site.yml) | After `daily` & `web/` pushes | Exports snapshot via `gridcast site-export`, builds `web/`, uploads it to the storage static website |
 
-**Public site (`web/`):** Astro + React + ECharts dashboard on Azure Static Web Apps (`/` Home, `/forecast`, `/charging`, `/quality`, `/model`, `/system`) using a server-side `/api` proxy (`web/api/`) in live mode and falling back automatically to the daily `site-export` snapshot when AKS is off ([`web/README.md`](web/README.md)).
+**Public site (`web/`):** Astro + React + ECharts dashboard served from the storage account's static website (`/` Home, `/forecast`, `/charging`, `/quality`, `/model`, `/system`), showing the daily `site-export` snapshot; the `/api` proxy in `web/api/` needs Static Web Apps, which this subscription's regions do not offer ([`web/README.md`](web/README.md)).
 
 <details>
 <summary>GitHub Actions configuration & manual Azure ML / journal commands</summary>
 
 Set repository variables `DAILY_ENABLED=true`, `TRAIN_ENABLED=true`, `SITE_ENABLED=true` with the `azure` GitHub environment (OIDC auth):
 
-- **Secrets:** `GRIDCAST_DATABASE_URL`, `GRIDCAST_API_KEY` (optional for `/v1/*` and SWA proxy)
-- **Variables:** `GRIDCAST_RAW_STORE_URL`, `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_RESOURCE_GROUP`, `AZURE_ML_WORKSPACE`, `AZURE_STATIC_SITE`, `GRIDCAST_SITE_API_URL`
+- **Secrets:** `GRIDCAST_DATABASE_URL`, `GRIDCAST_API_KEY` (optional, for `/v1/*`)
+- **Variables:** `GRIDCAST_RAW_STORE_URL`, `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_RESOURCE_GROUP`, `AZURE_ML_WORKSPACE`, `AZURE_STORAGE_ACCOUNT`
 
 ```bash
 uv run gridcast snapshot --out .data/history.parquet
@@ -178,7 +177,7 @@ cd web && npm ci && uv run python scripts/sample_snapshot.py --out public/data &
 ```text
 src/gridcast/     domain/ (pure), sources/, data/, storage/, modeling/, pipeline/, api/, cli.py, settings.py
 azureml/          Azure ML pipeline YAML, components, training Dockerfile & environment
-infra/            Modular Bicep IaC (Switzerland North + Free Static Web App in West Europe; AKS optional)
+infra/            Modular Bicep IaC (Switzerland North; AKS optional)
 web/              Astro + React + ECharts dashboard & SWA Python proxy
 notebooks/        Executed walkthrough notebooks (model_v1.ipynb, model_v2.ipynb)
 docs/             model-v1.md, model-v2.md, data-sources.md
