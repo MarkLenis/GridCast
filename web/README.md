@@ -41,6 +41,7 @@ point them at the preinstalled Chromium with `PW_CHROMIUM=/path/to/chromium`.
 
 ## Deploy
 
-`public/staticwebapp.config.json` goes out with the build: Python 3.11 for `api/`, cache
-headers, CSP and the 404 page. App settings: `GRIDCAST_API_URL` (empty while AKS is off) and
-`GRIDCAST_API_KEY`.
+The `site` workflow uploads `dist/` to the storage account's static website, with an
+extension-less copy of each page so `/forecast` resolves. Static Web Apps is not offered in
+this subscription's regions, so `api/` and `public/staticwebapp.config.json` are not deployed
+and the site runs in snapshot mode.

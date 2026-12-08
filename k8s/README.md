@@ -101,7 +101,7 @@ After a green `ci` on `main` (once the repository variable `DEPLOY_ENABLED=true`
 4. **Rollout**: migrations (`gridcast db upgrade`), Argo Rollouts controller install or
    upgrade, `kustomize build k8s | kubectl apply`, wait for the canary to finish.
 5. **Check from outside**: `gridcast smoke` against the LoadBalancer IP from the runner.
-   The job summary shows the address; it is what the site's `GRIDCAST_SITE_API_URL` needs.
+   The job summary shows the address.
 
 **Fallback when Azure ML is down.** Deploying depends on the Azure ML registry for the model.
 If listing or downloading fails, or nothing is registered yet, `deploy` takes the model out

@@ -48,10 +48,6 @@ param mlComputeVmSize string = 'Standard_DS2_v2'
 @maxValue(2)
 param mlComputeMaxNodes int = 1
 
-@description('Static Web Apps runs in a few regions only; the site is global through its CDN.')
-@allowed(['westeurope', 'centralus', 'eastus2', 'westus2', 'eastasia'])
-param siteLocation string = 'westeurope'
-
 @description('Monthly budget for the resource group, in the billing currency.')
 param budgetAmount int = 30
 
@@ -144,15 +140,6 @@ module aks 'modules/aks.bicep' = if (deployAks) {
   }
 }
 
-module site 'modules/staticsite.bicep' = {
-  name: 'staticsite'
-  params: {
-    location: siteLocation
-    name: 'swa-${prefix}'
-    tags: tags
-  }
-}
-
 module githubIdentity 'modules/github-identity.bicep' = {
   name: 'github-identity'
   params: {
@@ -190,5 +177,5 @@ output registryLoginServer string = registry.outputs.loginServer
 output mlWorkspace string = ml.outputs.name
 output mlCompute string = ml.outputs.computeName
 output aksCluster string = deployAks ? aks!.outputs.name : ''
-output staticSite string = site.outputs.name
-output siteUrl string = 'https://${site.outputs.hostname}'
+// Static website endpoint of the storage account; the `site` workflow turns it on.
+output siteUrl string = storage.outputs.webEndpoint

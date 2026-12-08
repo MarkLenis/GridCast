@@ -36,3 +36,4 @@ resource raw 'Microsoft.Storage/storageAccounts/blobServices/containers@2024-01-
 output id string = account.id
 output name string = account.name
 output rawContainer string = raw.name
+output webEndpoint string = account.properties.primaryEndpoints.web
