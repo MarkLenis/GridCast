@@ -96,3 +96,82 @@ jobs:
           ./bicep lint infra/main.bicepparam
           ./bicep build infra/main.bicep --stdout > /dev/null
           ./bicep build-params infra/main.bicepparam --stdout > /dev/null
+
+  # The manifests that go to AKS, in kind: canary promoted, broken canary aborted.
+  k8s:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GRIDCAST_DATABASE_URL: postgresql+psycopg://gridcast:gridcast@localhost:5432/gridcast
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - uses: ./.github/actions/k8s-tools
+
+      - name: Validate manifests
+        run: |
+          cp k8s/secrets.env.example k8s/secrets.env
+          kustomize build k8s | kubeconform -strict -summary \
+            -schema-location default \
+            -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
+          shellcheck k8s/e2e/run.sh
+
+      - name: Cluster
+        run: kind create cluster --name gridcast --wait 2m
+
+      # PostgreSQL on the kind network: pods reach it by address, the runner on localhost.
+      - name: Database
+        run: |
+          docker run -d --name gridcast-db --network kind -p 5432:5432 \
+            -e POSTGRES_USER=gridcast -e POSTGRES_PASSWORD=gridcast -e POSTGRES_DB=gridcast \
+            postgres:16
+          for _ in $(seq 30); do docker exec gridcast-db pg_isready -U gridcast && break; sleep 2; done
+          uv run gridcast db upgrade
+          PYTHONPATH=. uv run python k8s/e2e/seed.py --days 400 --out .data/e2e/history.parquet
+          address=$(docker inspect -f '{{.NetworkSettings.Networks.kind.IPAddress}}' gridcast-db)
+          echo "DATABASE_URL=postgresql+psycopg://gridcast:gridcast@$address:5432/gridcast" >> "$GITHUB_ENV"
+
+      - name: Model
+        run: uv run gridcast train --history .data/e2e/history.parquet --out models/serving
+
+      # Two versions of one image: the second differs only in its model version.
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: gridcast:e2e-1
+          build-args: MODEL_VERSION=e2e-1
+          cache-from: type=gha
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: gridcast:e2e-2
+          build-args: MODEL_VERSION=e2e-2
+          cache-from: type=gha
+      - name: Load images
+        run: kind load docker-image --name gridcast gridcast:e2e-1 gridcast:e2e-2
+
+      - name: Argo Rollouts
+        run: |
+          kubectl create namespace argo-rollouts
+          kubectl apply -n argo-rollouts --server-side \
+            -f "https://github.com/argoproj/argo-rollouts/releases/download/$ARGO_ROLLOUTS_VERSION/install.yaml"
+          kubectl rollout status -n argo-rollouts deployment/argo-rollouts --timeout 3m
+
+      - name: Canary end to end
+        run: k8s/e2e/run.sh
+
+      - name: Cluster state
+        if: failure()
+        run: |
+          kubectl argo rollouts get rollout gridcast-api -n gridcast || true
+          kubectl get all,analysisrun -n gridcast -o wide || true
+          kubectl get events -n gridcast --sort-by=.lastTimestamp | tail -40 || true
+          kubectl logs -n gridcast -l app.kubernetes.io/name=gridcast-api --tail 50 --prefix || true
+          kubectl logs -n gridcast -l app.kubernetes.io/name=gridcast-smoke --tail 50 --prefix || true
+          kubectl logs -n argo-rollouts deployment/argo-rollouts --tail 50 || true

@@ -1,0 +1,23 @@
+# GridCast API on Kubernetes: the same manifests on AKS and in the kind test in CI.
+# Before a build, the deploy workflow (or k8s/e2e/run.sh) sets the image with
+# `kustomize edit set image gridcast=<registry>/gridcast:<tag>` and writes secrets.env.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: gridcast
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: gridcast
+resources:
+  - namespace.yaml
+  - rollout.yaml
+  - analysis.yaml
+  - services.yaml
+  - pdb.yaml
+# The secret name gets a content hash, so a changed secret rolls out through the canary too.
+secretGenerator:
+  - name: gridcast-api
+    envs:
+      - secrets.env
+# Teaches kustomize where Rollout and AnalysisTemplate refer to secrets and images.
+configurations:
+  - kustomizeconfig.yaml

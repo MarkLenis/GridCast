@@ -43,7 +43,8 @@ flowchart LR
     DAILY --> SITE["site.yml\nSnapshot & deploy"]
     PG --> TRAIN
     TRAIN --> AML["Azure ML\nbacktest -> gate -> train -> Registry"]
-    AML --> API["FastAPI · gridcast serve\n(single Docker image)"]
+    AML --> DEPLOY["GitHub Actions · deploy.yml\nImage build & push to ACR"]
+    DEPLOY --> API["FastAPI on AKS · gridcast serve\n(Argo Rollouts canary)"]
     AML --> SITE
     PG --> API
     PG --> SITE
@@ -98,26 +99,31 @@ Deep dives: [`docs/model-v1.md`](docs/model-v1.md) · [`docs/model-v2.md`](docs/
 
 **7-step fallback chain** ([`src/gridcast/api/chain.py`](src/gridcast/api/chain.py)): `1` stored model → `2` live inference from PostgreSQL → `3` earlier stored model → `4` Elia forecast → `5` naive baseline → `6` in-memory cache → `7` HTTP `503` with `Retry-After` (steps `3–6` set `degraded: true`).
 
+## Kubernetes
+
+AKS runs the API as an Argo Rollouts `Rollout` with two replicas behind a LoadBalancer Service (plain HTTP, a documented simplification). A new image, model or secret goes to one canary pod first; a Job runs `gridcast smoke` against a canary-only Service and compares it with the stable pods (served model, forecast contract, no worse answer), and a failed check aborts the rollout. The same manifests run in kind in CI, including an aborted canary. Details, measured requests/limits and the Azure ML fallback: [`k8s/README.md`](k8s/README.md).
+
 ## Workflows
 
 | Workflow | Trigger / Schedule | Purpose |
 | --- | --- | --- |
-| [`ci.yml`](.github/workflows/ci.yml) | PRs & `main` | `ruff`, `mypy --strict`, `pytest --cov` (≥85% w/ PostgreSQL 16), image smoke tests, Bicep lint/build |
+| [`ci.yml`](.github/workflows/ci.yml) | PRs & `main` | `ruff`, `mypy --strict`, `pytest --cov` (≥85% w/ PostgreSQL 16), image smoke tests, Bicep lint/build, kubeconform + kind canary end-to-end |
 | [`web.yml`](.github/workflows/web.yml) | `web/` & `api/` | OpenAPI → TypeScript sync check, Vitest, Astro build, Playwright desktop & `375 px` tests |
 | [`daily.yml`](.github/workflows/daily.yml) | `06:15`/`10:30` UTC; `22:55`/`23:10` Brussels | Alembic migrate, idempotent `ods001`/`ods002` ingest + Blob archival + Pandera validation, weather, naive, evaluate, triggers `site.yml` |
 | [`watchdog.yml`](.github/workflows/watchdog.yml) | `12:00` UTC daily | Verifies fresh load, tomorrow's forecast/weather, and daily completion; opens/updates `watchdog` issue on failure |
 | [`train.yml`](.github/workflows/train.yml) | Monday `11:00` UTC & manual | Weather history, `gridcast-history` data asset, `gridcast-train` env/image, AML `backtest -> gate -> train`, registers `stage=challenger` on pass |
 | [`site.yml`](.github/workflows/site.yml) | After `daily` & `web/` pushes | Exports snapshot via `gridcast site-export`, builds `web/`, uploads it to the storage static website |
+| [`deploy.yml`](.github/workflows/deploy.yml) | After green `ci` on `main` & manual | Champion model (else the newest image's) baked into the image, push to ACR, migrate, canary rollout on AKS, external check; only pushes the image while AKS is stopped |
 
 **Public site (`web/`):** Astro + React + ECharts dashboard served from the storage account's static website (`/` Home, `/forecast`, `/charging`, `/quality`, `/model`, `/system`), showing the daily `site-export` snapshot; the `/api` proxy in `web/api/` needs Static Web Apps, which this subscription's regions do not offer ([`web/README.md`](web/README.md)).
 
 <details>
 <summary>GitHub Actions configuration & manual Azure ML / journal commands</summary>
 
-Set repository variables `DAILY_ENABLED=true`, `TRAIN_ENABLED=true`, `SITE_ENABLED=true` with the `azure` GitHub environment (OIDC auth):
+Set repository variables `DAILY_ENABLED=true`, `TRAIN_ENABLED=true`, `SITE_ENABLED=true`, `DEPLOY_ENABLED=true` with the `azure` GitHub environment (OIDC auth):
 
 - **Secrets:** `GRIDCAST_DATABASE_URL`, `GRIDCAST_API_KEY` (optional, for `/v1/*`)
-- **Variables:** `GRIDCAST_RAW_STORE_URL`, `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_RESOURCE_GROUP`, `AZURE_ML_WORKSPACE`, `AZURE_STORAGE_ACCOUNT`
+- **Variables:** `GRIDCAST_RAW_STORE_URL`, `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_RESOURCE_GROUP`, `AZURE_ML_WORKSPACE`, `AZURE_STORAGE_ACCOUNT`, `AKS_CLUSTER`
 
 ```bash
 uv run gridcast snapshot --out .data/history.parquet
@@ -168,7 +174,7 @@ cd web && npm ci && uv run python scripts/sample_snapshot.py --out public/data &
 | **Daily cycle** | `ingest` · `weather` · `naive` · `evaluate` · `report` · `watchdog` |
 | **Modeling** | `weather-history` · `backtest` · `gate` · `train` · `backtest-import` |
 | **Azure ML & Journal** | `snapshot` · `pipeline` (`backtest` / `gate` / `train` / `spec` / `reference` / `tags` / `summary`) · `journal` (`gate` / `decision` / `run`) |
-| **Serving & Site** | `serve` · `site-export` · `openapi` |
+| **Serving & Site** | `serve` · `smoke` · `site-export` · `openapi` |
 
 </details>
 
@@ -178,12 +184,13 @@ cd web && npm ci && uv run python scripts/sample_snapshot.py --out public/data &
 src/gridcast/     domain/ (pure), sources/, data/, storage/, modeling/, pipeline/, api/, cli.py, settings.py
 azureml/          Azure ML pipeline YAML, components, training Dockerfile & environment
 infra/            Modular Bicep IaC (Switzerland North; AKS optional)
+k8s/              Kustomize manifests: Argo Rollouts canary, smoke analysis, kind end-to-end test
 web/              Astro + React + ECharts dashboard & SWA Python proxy
 notebooks/        Executed walkthrough notebooks (model_v1.ipynb, model_v2.ipynb)
 docs/             model-v1.md, model-v2.md, data-sources.md
 tests/            Offline pytest suite (mocked fixtures + optional PostgreSQL integration)
 ```
 
-Kubernetes Kustomize manifests arrive with the AKS deployment stage; Azure infrastructure details and cost sizing live in [`infra/README.md`](infra/README.md), and source probe notes in [`docs/data-sources.md`](docs/data-sources.md).
+Kubernetes details live in [`k8s/README.md`](k8s/README.md); Azure infrastructure details and cost sizing live in [`infra/README.md`](infra/README.md), and source probe notes in [`docs/data-sources.md`](docs/data-sources.md).
 
 **Data:** [Elia Open Data](https://opendata.elia.be/) (`ods001`, `ods002`, Elia Open Data Licence) and [Open-Meteo](https://open-meteo.com/) (Forecast, Previous Runs & ERA5 Archive APIs).
