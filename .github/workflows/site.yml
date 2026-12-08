@@ -1,0 +1,123 @@
+name: site
+
+# Builds the public site with a fresh snapshot (/data/*.json) and deploys it to
+# Azure Static Web Apps. Runs after every full `daily` cycle, on pushes that change
+# the site, and by hand. Live mode goes through the SWA function to the AKS API;
+# without GRIDCAST_SITE_API_URL the site serves the snapshot only.
+on:
+  push:
+    branches: [main]
+    paths: ["web/**", ".github/workflows/site.yml"]
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  GRIDCAST_DATABASE_URL: ${{ secrets.GRIDCAST_DATABASE_URL }}
+  AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+  AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+  AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+  AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+  AZURE_ML_WORKSPACE: ${{ vars.AZURE_ML_WORKSPACE || 'mlw-gridcast' }}
+  STATIC_SITE: ${{ vars.AZURE_STATIC_SITE || 'swa-gridcast' }}
+  MODEL_NAME: gridcast
+
+jobs:
+  deploy:
+    # Starts once the Static Web App exists and SITE_ENABLED is set.
+    if: vars.SITE_ENABLED == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment: azure
+    timeout-minutes: 20
+    concurrency:
+      group: site
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/gridcast-env
+
+      # The serving model gives /v1/model and the readiness the snapshot reports.
+      - name: Champion model
+        id: model
+        run: |
+          az extension add --name ml --upgrade --yes --only-show-errors
+          az configure --defaults group="$AZURE_RESOURCE_GROUP" workspace="$AZURE_ML_WORKSPACE"
+          models=$(az ml model list --name "$MODEL_NAME" -o json --only-show-errors 2> /dev/null || echo '[]')
+          reference=$(echo "$models" | uv run gridcast pipeline reference)
+          if [ -z "$reference" ]; then
+            echo "No registered model; the snapshot is exported without one."
+            exit 0
+          fi
+          version=${reference##*:}
+          az ml model download --name "$MODEL_NAME" --version "$version" \
+            --download-path .data/model --only-show-errors
+          dir=$(dirname "$(find .data/model -name model.json -print -quit)")
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Export snapshot
+        env:
+          GRIDCAST_MODEL_VERSION: ${{ steps.model.outputs.version }}
+          MODEL_DIR: ${{ steps.model.outputs.dir }}
+        run: |
+          [ -n "$GRIDCAST_MODEL_VERSION" ] || unset GRIDCAST_MODEL_VERSION
+          mkdir -p .data
+          uv run gridcast site-export --out web/public/data ${MODEL_DIR:+--model "$MODEL_DIR"} \
+            | tee .data/site-export.json
+          {
+            echo "### Snapshot"
+            echo
+            echo '```json'
+            cat .data/site-export.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+
+      # The function reads these at runtime; the key never reaches the browser.
+      - name: API settings
+        env:
+          API_URL: ${{ vars.GRIDCAST_SITE_API_URL }}
+          API_KEY: ${{ secrets.GRIDCAST_API_KEY }}
+        run: |
+          if [ -n "$API_URL" ]; then
+            az staticwebapp appsettings set -n "$STATIC_SITE" -g "$AZURE_RESOURCE_GROUP" \
+              --setting-names "GRIDCAST_API_URL=$API_URL" "GRIDCAST_API_KEY=$API_KEY" -o none
+          else
+            az staticwebapp appsettings delete -n "$STATIC_SITE" -g "$AZURE_RESOURCE_GROUP" \
+              --setting-names GRIDCAST_API_URL GRIDCAST_API_KEY -o none 2> /dev/null || true
+          fi
+
+      - name: Deployment token
+        id: token
+        run: |
+          token=$(az staticwebapp secrets list -n "$STATIC_SITE" -g "$AZURE_RESOURCE_GROUP" \
+            --query properties.apiKey -o tsv)
+          echo "::add-mask::$token"
+          echo "value=$token" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy
+        id: deploy
+        uses: Azure/static-web-apps-deploy@v1
+        with:
+          azure_static_web_apps_api_token: ${{ steps.token.outputs.value }}
+          action: upload
+          app_location: web/dist
+          api_location: web/api
+          output_location: ""
+          skip_app_build: true
+
+      - name: Site URL
+        run: echo "Deployed to ${{ steps.deploy.outputs.static_web_app_url }}" >> "$GITHUB_STEP_SUMMARY"
