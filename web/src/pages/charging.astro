@@ -1,0 +1,8 @@
+---
+import Base from "../layouts/Base.astro";
+import Charging from "../islands/Charging";
+---
+
+<Base title="Charging windows" current="charging" description="The hours with the lowest and highest expected Belgian grid load tomorrow, for EV fleet charging.">
+  <Charging client:load />
+</Base>

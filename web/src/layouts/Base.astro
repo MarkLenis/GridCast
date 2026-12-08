@@ -1,0 +1,54 @@
+---
+import "../styles/industry.css";
+import "../styles/site.css";
+import ModeBadge from "../islands/ModeBadge";
+import Footer from "../islands/Footer";
+
+interface Props {
+  title: string;
+  description: string;
+  current?: "forecast" | "charging" | "quality" | "system";
+  tight?: boolean;
+}
+const { title, description, current, tight = false } = Astro.props;
+const links = [
+  { key: "forecast", href: "/forecast", label: "Forecast" },
+  { key: "charging", href: "/charging", label: "Charging" },
+  { key: "quality", href: "/quality", label: "Quality" },
+  { key: "system", href: "/system", label: "System" },
+];
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content={description} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>{title === "GridCast" ? title : `${title} · GridCast`}</title>
+  </head>
+  <body>
+    <div class="shell">
+      <nav class="nav site-nav" aria-label="Main">
+        <a class="nav-brand" href="/">GridCast</a>
+        <ModeBadge client:load />
+        <div class="links">
+          {links.map((l) => <a href={l.href} aria-current={l.key === current ? "page" : undefined}>{l.label}</a>)}
+        </div>
+        <details class="menu">
+          <summary aria-label="Menu">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16" /><path d="M4 12h16" /><path d="M4 18h16" /></svg>
+          </summary>
+          <div class="menu-panel">
+            {links.map((l) => <a href={l.href} aria-current={l.key === current ? "page" : undefined}>{l.label}</a>)}
+          </div>
+        </details>
+      </nav>
+      <main class:list={["page", { tight }]}>
+        <slot />
+        <Footer client:load />
+      </main>
+    </div>
+  </body>
+</html>

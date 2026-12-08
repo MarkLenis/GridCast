@@ -1,0 +1,8 @@
+---
+import Base from "../layouts/Base.astro";
+import Forecast from "../islands/Forecast";
+---
+
+<Base title="Forecast" current="forecast" description="Tomorrow's forecast for the Belgian grid load, and past days against measured load.">
+  <Forecast client:load />
+</Base>

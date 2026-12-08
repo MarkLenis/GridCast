@@ -1,0 +1,2037 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "GridCast",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/healthz": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Healthz",
+        "operationId": "healthz_healthz_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/readyz": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Readyz",
+        "operationId": "readyz_readyz_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/forecasts/{day}": {
+      "get": {
+        "summary": "Forecast",
+        "operationId": "forecast_v1_forecasts__day__get",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(today|tomorrow|\\d{4}-\\d{2}-\\d{2})$",
+              "description": "YYYY-MM-DD, today or tomorrow (Brussels)",
+              "title": "Day"
+            },
+            "description": "YYYY-MM-DD, today or tomorrow (Brussels)"
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForecastOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/forecasts/{day}/elia": {
+      "get": {
+        "summary": "Elia Forecast",
+        "description": "Elia's own forecast for the day, to compare with ours; not a fallback answer.",
+        "operationId": "elia_forecast_v1_forecasts__day__elia_get",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(today|tomorrow|\\d{4}-\\d{2}-\\d{2})$",
+              "description": "YYYY-MM-DD, today or tomorrow (Brussels)",
+              "title": "Day"
+            },
+            "description": "YYYY-MM-DD, today or tomorrow (Brussels)"
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForecastOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/charging-windows/{day}": {
+      "get": {
+        "summary": "Charging Windows",
+        "operationId": "charging_windows_v1_charging_windows__day__get",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(today|tomorrow|\\d{4}-\\d{2}-\\d{2})$",
+              "description": "YYYY-MM-DD, today or tomorrow (Brussels)",
+              "title": "Day"
+            },
+            "description": "YYYY-MM-DD, today or tomorrow (Brussels)"
+          },
+          {
+            "name": "hours",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "maximum": 12,
+              "exclusiveMinimum": 0,
+              "description": "session length",
+              "default": 3.0,
+              "title": "Hours"
+            },
+            "description": "session length"
+          },
+          {
+            "name": "count",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 10,
+              "minimum": 1,
+              "default": 3,
+              "title": "Count"
+            }
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChargingWindowsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/model": {
+      "get": {
+        "summary": "Model",
+        "operationId": "model_v1_model_get",
+        "parameters": [
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/metrics/summary": {
+      "get": {
+        "summary": "Summary",
+        "operationId": "summary_v1_metrics_summary_get",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 366,
+              "minimum": 1,
+              "default": 28,
+              "title": "Days"
+            }
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SummaryOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/metrics/charging-windows": {
+      "get": {
+        "summary": "Window Metrics",
+        "operationId": "window_metrics_v1_metrics_charging_windows_get",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 92,
+              "minimum": 1,
+              "default": 14,
+              "title": "Days"
+            }
+          },
+          {
+            "name": "hours",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "maximum": 12,
+              "exclusiveMinimum": 0,
+              "default": 3.0,
+              "title": "Hours"
+            }
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WindowMetricsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/metrics/daily": {
+      "get": {
+        "summary": "Daily Metrics",
+        "description": "Scores of every series per measured day, and which forecast was ours.",
+        "operationId": "daily_metrics_v1_metrics_daily_get",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 1000,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "days up to yesterday; default all",
+              "title": "Days"
+            },
+            "description": "days up to yesterday; default all"
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyMetricsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/history": {
+      "get": {
+        "summary": "History",
+        "description": "Measured load and every forecast series over measured days, as means per step.",
+        "operationId": "history_v1_history_get",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 1000,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "days up to yesterday; default all",
+              "title": "Days"
+            },
+            "description": "days up to yesterday; default all"
+          },
+          {
+            "name": "resolution",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "15min",
+                    "hour",
+                    "day"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "default 15min up to 7 days, hour up to 31, else day",
+              "title": "Resolution"
+            },
+            "description": "default 15min up to 7 days, hour up to 31, else day"
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/runs": {
+      "get": {
+        "summary": "Runs",
+        "description": "Workflow runs of the daily cycle, training and the watchdog, with their steps.",
+        "operationId": "runs_v1_runs_get",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 92,
+              "minimum": 1,
+              "default": 30,
+              "title": "Days"
+            }
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/status": {
+      "get": {
+        "summary": "Status",
+        "description": "Freshness, tomorrow's forecast, the latest runs and days without intervention.",
+        "operationId": "status_v1_status_get",
+        "parameters": [
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/decisions": {
+      "get": {
+        "summary": "Decisions",
+        "description": "Gate verdicts, promotions and rollbacks, latest first.",
+        "operationId": "decisions_v1_decisions_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ChargingWindowsOut": {
+        "properties": {
+          "target_day": {
+            "type": "string",
+            "format": "date",
+            "title": "Target Day"
+          },
+          "hours": {
+            "type": "number",
+            "title": "Hours"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "model_version": {
+            "type": "string",
+            "title": "Model Version"
+          },
+          "degraded": {
+            "type": "boolean",
+            "title": "Degraded"
+          },
+          "best": {
+            "items": {
+              "$ref": "#/components/schemas/WindowOut"
+            },
+            "type": "array",
+            "title": "Best",
+            "description": "lowest expected load, best first"
+          },
+          "peak": {
+            "items": {
+              "$ref": "#/components/schemas/WindowOut"
+            },
+            "type": "array",
+            "title": "Peak",
+            "description": "highest expected load, to avoid"
+          }
+        },
+        "type": "object",
+        "required": [
+          "target_day",
+          "hours",
+          "source",
+          "model_version",
+          "degraded",
+          "best",
+          "peak"
+        ],
+        "title": "ChargingWindowsOut"
+      },
+      "DailyMetricsOut": {
+        "properties": {
+          "start": {
+            "type": "string",
+            "format": "date",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date",
+            "title": "End"
+          },
+          "live_since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live Since"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/DayMetricsOut"
+            },
+            "type": "array",
+            "title": "Days"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start",
+          "end",
+          "live_since",
+          "days"
+        ],
+        "title": "DailyMetricsOut"
+      },
+      "DayMetricsOut": {
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day"
+          },
+          "day_type": {
+            "type": "string",
+            "title": "Day Type",
+            "description": "workday, weekend or holiday"
+          },
+          "gridcast": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SeriesRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/DayScoreOut"
+            },
+            "type": "array",
+            "title": "Series"
+          }
+        },
+        "type": "object",
+        "required": [
+          "day",
+          "day_type",
+          "gridcast",
+          "series"
+        ],
+        "title": "DayMetricsOut"
+      },
+      "DayScoreOut": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "model_version": {
+            "type": "string",
+            "title": "Model Version"
+          },
+          "mae": {
+            "type": "number",
+            "title": "Mae"
+          },
+          "rmse": {
+            "type": "number",
+            "title": "Rmse"
+          },
+          "coverage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coverage"
+          },
+          "pinball": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pinball"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "model_version",
+          "mae",
+          "rmse",
+          "coverage",
+          "pinball"
+        ],
+        "title": "DayScoreOut"
+      },
+      "DayWindowOut": {
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "model_version": {
+            "type": "string",
+            "title": "Model Version"
+          },
+          "recommended_start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Recommended Start"
+          },
+          "best_start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Best Start"
+          },
+          "regret_mw": {
+            "type": "number",
+            "title": "Regret Mw"
+          },
+          "hit": {
+            "type": "boolean",
+            "title": "Hit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "day",
+          "source",
+          "model_version",
+          "recommended_start",
+          "best_start",
+          "regret_mw",
+          "hit"
+        ],
+        "title": "DayWindowOut"
+      },
+      "DecisionOut": {
+        "properties": {
+          "decided_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Decided At"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind",
+            "description": "gate_passed, gate_rejected, promoted or rolled_back"
+          },
+          "model_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Version"
+          },
+          "features": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Features"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "detail": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Detail"
+          },
+          "run_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "decided_at",
+          "kind",
+          "model_version",
+          "features",
+          "summary",
+          "detail",
+          "run_url"
+        ],
+        "title": "DecisionOut"
+      },
+      "DecisionsOut": {
+        "properties": {
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionOut"
+            },
+            "type": "array",
+            "title": "Decisions",
+            "description": "latest first"
+          }
+        },
+        "type": "object",
+        "required": [
+          "decisions"
+        ],
+        "title": "DecisionsOut"
+      },
+      "ForecastOut": {
+        "properties": {
+          "target_day": {
+            "type": "string",
+            "format": "date",
+            "title": "Target Day",
+            "description": "Belgian local day"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "description": "model, elia or naive"
+          },
+          "model_version": {
+            "type": "string",
+            "title": "Model Version"
+          },
+          "method": {
+            "type": "string",
+            "title": "Method",
+            "description": "stored, computed or cached"
+          },
+          "degraded": {
+            "type": "boolean",
+            "title": "Degraded",
+            "description": "true when not served by the current model"
+          },
+          "issued_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issued At"
+          },
+          "intervals": {
+            "items": {
+              "$ref": "#/components/schemas/Interval"
+            },
+            "type": "array",
+            "title": "Intervals",
+            "description": "92, 96 or 100 intervals, P10/P50/P90 in MW"
+          }
+        },
+        "type": "object",
+        "required": [
+          "target_day",
+          "source",
+          "model_version",
+          "method",
+          "degraded",
+          "issued_at",
+          "intervals"
+        ],
+        "title": "ForecastOut"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "Health": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "Health"
+      },
+      "HistoryDay": {
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day"
+          },
+          "gridcast": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SeriesRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "which forecast the gridcast series shows"
+          },
+          "mae": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mae",
+            "description": "MAE of the gridcast series against measured load"
+          },
+          "coverage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coverage",
+            "description": "share of measured load inside its P10-P90"
+          },
+          "elia_mae": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elia Mae",
+            "description": "MAE of Elia's day-ahead forecast"
+          },
+          "naive_mae": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Naive Mae"
+          }
+        },
+        "type": "object",
+        "required": [
+          "day",
+          "gridcast",
+          "mae",
+          "coverage",
+          "elia_mae",
+          "naive_mae"
+        ],
+        "title": "HistoryDay"
+      },
+      "HistoryOut": {
+        "properties": {
+          "start": {
+            "type": "string",
+            "format": "date",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date",
+            "title": "End"
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "15min",
+              "hour",
+              "day"
+            ],
+            "title": "Resolution"
+          },
+          "live_since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live Since",
+            "description": "first day our model forecast live"
+          },
+          "timestamps": {
+            "items": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "type": "array",
+            "title": "Timestamps",
+            "description": "UTC start of each step"
+          },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/HistorySeries"
+            },
+            "type": "array",
+            "title": "Series"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryDay"
+            },
+            "type": "array",
+            "title": "Days"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start",
+          "end",
+          "resolution",
+          "live_since",
+          "timestamps",
+          "series",
+          "days"
+        ],
+        "title": "HistoryOut"
+      },
+      "HistorySeries": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key",
+            "description": "measured, gridcast, elia_day_ahead, elia_week_ahead or naive; gridcast is our model's forecast of each day, live where it exists, else backtest"
+          },
+          "p50": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "P50",
+            "description": "P50 (measured: load), mean over the step, MW"
+          },
+          "p10": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P10"
+          },
+          "p90": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P90"
+          },
+          "peak": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Peak",
+            "description": "day resolution: highest 15-minute P50 of the day"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "p50"
+        ],
+        "title": "HistorySeries"
+      },
+      "Interval": {
+        "properties": {
+          "interval_start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Interval Start",
+            "description": "UTC start of the 15-minute interval"
+          },
+          "p10": {
+            "type": "number",
+            "title": "P10"
+          },
+          "p50": {
+            "type": "number",
+            "title": "P50"
+          },
+          "p90": {
+            "type": "number",
+            "title": "P90"
+          }
+        },
+        "type": "object",
+        "required": [
+          "interval_start",
+          "p10",
+          "p50",
+          "p90"
+        ],
+        "title": "Interval"
+      },
+      "ModelOut": {
+        "properties": {
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "ready": {
+            "type": "boolean",
+            "title": "Ready"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Metadata"
+          }
+        },
+        "type": "object",
+        "required": [
+          "version",
+          "ready",
+          "metadata"
+        ],
+        "title": "ModelOut"
+      },
+      "RunsOut": {
+        "properties": {
+          "start": {
+            "type": "string",
+            "format": "date",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date",
+            "title": "End"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowRunOut"
+            },
+            "type": "array",
+            "title": "Runs",
+            "description": "oldest first"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start",
+          "end",
+          "runs"
+        ],
+        "title": "RunsOut"
+      },
+      "SeriesErrorOut": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "model_version": {
+            "type": "string",
+            "title": "Model Version"
+          },
+          "days": {
+            "type": "integer",
+            "title": "Days"
+          },
+          "mae": {
+            "type": "number",
+            "title": "Mae"
+          },
+          "rmse": {
+            "type": "number",
+            "title": "Rmse"
+          },
+          "coverage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coverage"
+          },
+          "pinball": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pinball"
+          },
+          "skill_vs_naive": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skill Vs Naive"
+          },
+          "mae_by_day_type": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Mae By Day Type"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "model_version",
+          "days",
+          "mae",
+          "rmse",
+          "coverage",
+          "pinball",
+          "skill_vs_naive",
+          "mae_by_day_type"
+        ],
+        "title": "SeriesErrorOut"
+      },
+      "SeriesRef": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "description": "model (live) or backtest (computed after the fact)"
+          },
+          "model_version": {
+            "type": "string",
+            "title": "Model Version"
+          },
+          "backtest": {
+            "type": "boolean",
+            "title": "Backtest"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "model_version",
+          "backtest"
+        ],
+        "title": "SeriesRef"
+      },
+      "SeriesWindowsOut": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "model_version": {
+            "type": "string",
+            "title": "Model Version"
+          },
+          "days": {
+            "type": "integer",
+            "title": "Days"
+          },
+          "mean_regret_mw": {
+            "type": "number",
+            "title": "Mean Regret Mw",
+            "description": "measured load in the recommended window minus the best window, MW"
+          },
+          "hit_rate": {
+            "type": "number",
+            "title": "Hit Rate",
+            "description": "share of days the windows overlap by half or more"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "model_version",
+          "days",
+          "mean_regret_mw",
+          "hit_rate"
+        ],
+        "title": "SeriesWindowsOut"
+      },
+      "StatusOut": {
+        "properties": {
+          "generated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Generated At"
+          },
+          "today": {
+            "type": "string",
+            "format": "date",
+            "title": "Today"
+          },
+          "latest_measured": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Measured",
+            "description": "newest interval with measured load"
+          },
+          "load_fresh": {
+            "type": "boolean",
+            "title": "Load Fresh",
+            "description": "measured load reaches the last data cutoff"
+          },
+          "tomorrow": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TomorrowOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the newest complete forecast stored for tomorrow"
+          },
+          "serving_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Serving Model",
+            "description": "model version this API serves"
+          },
+          "live_since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live Since"
+          },
+          "unattended_since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unattended Since",
+            "description": "since when every run started on schedule"
+          },
+          "days_unattended": {
+            "type": "integer",
+            "title": "Days Unattended"
+          },
+          "last_runs": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowRunOut"
+            },
+            "type": "array",
+            "title": "Last Runs",
+            "description": "latest run of each workflow"
+          }
+        },
+        "type": "object",
+        "required": [
+          "generated_at",
+          "today",
+          "latest_measured",
+          "load_fresh",
+          "tomorrow",
+          "serving_model",
+          "live_since",
+          "unattended_since",
+          "days_unattended",
+          "last_runs"
+        ],
+        "title": "StatusOut"
+      },
+      "StepOut": {
+        "properties": {
+          "command": {
+            "type": "string",
+            "title": "Command"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "ok or failed"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At"
+          },
+          "finished_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Finished At"
+          },
+          "target_day": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Day"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "command",
+          "status",
+          "started_at",
+          "finished_at",
+          "target_day",
+          "error"
+        ],
+        "title": "StepOut"
+      },
+      "SummaryOut": {
+        "properties": {
+          "start": {
+            "type": "string",
+            "format": "date",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date",
+            "title": "End"
+          },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/SeriesErrorOut"
+            },
+            "type": "array",
+            "title": "Series"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start",
+          "end",
+          "series"
+        ],
+        "title": "SummaryOut"
+      },
+      "TomorrowOut": {
+        "properties": {
+          "target_day": {
+            "type": "string",
+            "format": "date",
+            "title": "Target Day"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "model_version": {
+            "type": "string",
+            "title": "Model Version"
+          },
+          "issued_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Issued At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "target_day",
+          "source",
+          "model_version",
+          "issued_at"
+        ],
+        "title": "TomorrowOut"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      },
+      "WindowMetricsOut": {
+        "properties": {
+          "start": {
+            "type": "string",
+            "format": "date",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date",
+            "title": "End"
+          },
+          "hours": {
+            "type": "number",
+            "title": "Hours"
+          },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/SeriesWindowsOut"
+            },
+            "type": "array",
+            "title": "Series"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/DayWindowOut"
+            },
+            "type": "array",
+            "title": "Days"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start",
+          "end",
+          "hours",
+          "series",
+          "days"
+        ],
+        "title": "WindowMetricsOut"
+      },
+      "WindowOut": {
+        "properties": {
+          "start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time",
+            "title": "End"
+          },
+          "mean_p50_mw": {
+            "type": "number",
+            "title": "Mean P50 Mw"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start",
+          "end",
+          "mean_p50_mw"
+        ],
+        "title": "WindowOut"
+      },
+      "WorkflowRunOut": {
+        "properties": {
+          "workflow": {
+            "type": "string",
+            "title": "Workflow",
+            "description": "daily, train, watchdog or local"
+          },
+          "trigger": {
+            "type": "string",
+            "title": "Trigger",
+            "description": "schedule, manual or local"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "ok when every step ended ok, else failed"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At"
+          },
+          "finished_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Finished At"
+          },
+          "run_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Url"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/StepOut"
+            },
+            "type": "array",
+            "title": "Steps"
+          }
+        },
+        "type": "object",
+        "required": [
+          "workflow",
+          "trigger",
+          "status",
+          "started_at",
+          "finished_at",
+          "run_url",
+          "steps"
+        ],
+        "title": "WorkflowRunOut"
+      }
+    }
+  }
+}
