@@ -143,3 +143,19 @@ class PipelineRun(Base):
     target_day: Mapped[date | None] = mapped_column(Date)
     detail: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     run_url: Mapped[str | None] = mapped_column(Text)
+
+
+class Decision(Base):
+    """A model lifecycle decision: gate verdict, registration, promotion or rollback."""
+
+    __tablename__ = "decisions"
+    __table_args__ = (Index(None, "decided_at"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    decided_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    kind: Mapped[str] = mapped_column(String(32))
+    model_version: Mapped[str | None] = mapped_column(String(64))
+    features: Mapped[str | None] = mapped_column(String(32))
+    summary: Mapped[str] = mapped_column(Text)
+    detail: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    run_url: Mapped[str | None] = mapped_column(Text)

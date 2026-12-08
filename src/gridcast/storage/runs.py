@@ -27,6 +27,35 @@ def run_url_from_env() -> str | None:
     return f"{server}/{repo}/actions/runs/{run_id}"
 
 
+def workflow_from_env() -> str | None:
+    """Name of the GitHub Actions workflow running the command, if any."""
+    return os.environ.get("GITHUB_WORKFLOW")
+
+
+def record(
+    engine: Engine,
+    command: str,
+    status: str,
+    started_at: datetime,
+    detail: dict[str, Any],
+    target_day: date | None = None,
+) -> None:
+    """Write one run to the journal, with the workflow and trigger of this environment."""
+    workflow = workflow_from_env()
+    with engine.begin() as conn:
+        repository.record_run(
+            conn,
+            command=command,
+            trigger=trigger_from_env(),
+            status=status,
+            started_at=started_at,
+            finished_at=datetime.now(UTC),
+            target_day=target_day,
+            detail={**({"workflow": workflow} if workflow else {}), **detail},
+            run_url=run_url_from_env(),
+        )
+
+
 @contextmanager
 def tracked(
     engine: Engine, command: str, started_at: datetime, target_day: date | None = None
@@ -41,15 +70,4 @@ def tracked(
         detail["error"] = f"{type(exc).__name__}: {exc}"
         raise
     finally:
-        with engine.begin() as conn:
-            repository.record_run(
-                conn,
-                command=command,
-                trigger=trigger_from_env(),
-                status=status,
-                started_at=started_at,
-                finished_at=datetime.now(UTC),
-                target_day=target_day,
-                detail=detail,
-                run_url=run_url_from_env(),
-            )
+        record(engine, command, status, started_at, detail, target_day)

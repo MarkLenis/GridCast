@@ -369,6 +369,11 @@ def test_openapi_lists_every_endpoint(make_service: MakeService) -> None:
         "/v1/model",
         "/v1/metrics/summary",
         "/v1/metrics/charging-windows",
+        "/v1/metrics/daily",
+        "/v1/history",
+        "/v1/runs",
+        "/v1/status",
+        "/v1/decisions",
     }
 
 
