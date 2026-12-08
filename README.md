@@ -57,6 +57,7 @@ src/gridcast/
 azureml/      Azure ML pipeline and job YAML
 infra/        Bicep
 k8s/          Kustomize manifests
+web/          public site: Astro + React islands + ECharts, SWA proxy function
 tests/        pytest, no network
 docs/         design notes and source findings
 ```
@@ -155,6 +156,12 @@ gridcast train --out models/serving
 docker build --build-arg MODEL_VERSION=v1 -t gridcast .
 docker run --rm -p 8000:8000 -e GRIDCAST_DATABASE_URL=... gridcast serve
 ```
+
+## Site
+
+`web/` is the public site, a static Astro build for Azure Static Web Apps (see `web/README.md`).
+It reads the API through the SWA function in `web/api/` (the key stays server-side) and falls
+back to the snapshot `gridcast site-export` writes, so it works while the cluster is off.
 
 ## Image
 
