@@ -94,6 +94,16 @@ jobs:
           echo "last_day=$(jq -r .last_day .data/snapshot.json)" >> "$GITHUB_OUTPUT"
           echo "sha256=$(jq -r .sha256 .data/snapshot.json)" >> "$GITHUB_OUTPUT"
 
+      # The OIDC sign-in from gridcast-env is only good for 5 minutes of new tokens:
+      # sign in again after long steps.
+      - name: Azure sign-in
+        if: env.AZURE_CLIENT_ID != ''
+        uses: azure/login@v2
+        with:
+          client-id: ${{ env.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+
       - name: Azure ML CLI
         if: env.AZURE_CLIENT_ID != ''
         run: |
@@ -183,6 +193,14 @@ jobs:
             echo "::error::Azure ML job $job ended as $status"
             exit 1
           fi
+
+      - name: Azure sign-in after the pipeline
+        if: steps.job.outcome == 'success'
+        uses: azure/login@v2
+        with:
+          client-id: ${{ env.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
 
       - name: Gate decision
         id: gate
