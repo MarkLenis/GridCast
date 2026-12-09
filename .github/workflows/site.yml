@@ -42,7 +42,8 @@ jobs:
       - name: Champion model
         id: model
         run: |
-          az extension add --name ml --upgrade --yes --only-show-errors
+          # ml 2.43+ (azure-ai-ml 1.33+) breaks job and model downloads (BatchGetResolvedUrisDto).
+          az extension add --name ml --version 2.42.0 --upgrade --yes --only-show-errors
           az configure --defaults group="$AZURE_RESOURCE_GROUP" workspace="$AZURE_ML_WORKSPACE"
           models=$(az ml model list --name "$MODEL_NAME" -o json --only-show-errors 2> /dev/null || echo '[]')
           reference=$(echo "$models" | uv run gridcast pipeline reference)
@@ -88,6 +89,14 @@ jobs:
 
       # Azure for Students allows no Static Web Apps region, so the site is the storage
       # account's static website. It has no /api proxy: the pages fall back to the snapshot.
+      # Export and build can outlast the 5-minute OIDC sign-in; sign in again for the upload.
+      - name: Azure sign-in
+        uses: azure/login@v2
+        with:
+          client-id: ${{ env.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+
       - name: Static website
         run: >
           az storage blob service-properties update --account-name "$STORAGE_ACCOUNT"

@@ -94,14 +94,26 @@ jobs:
           echo "last_day=$(jq -r .last_day .data/snapshot.json)" >> "$GITHUB_OUTPUT"
           echo "sha256=$(jq -r .sha256 .data/snapshot.json)" >> "$GITHUB_OUTPUT"
 
+      # The OIDC sign-in from gridcast-env is only good for 5 minutes of new tokens:
+      # sign in again after long steps.
+      - name: Azure sign-in
+        if: env.AZURE_CLIENT_ID != ''
+        uses: azure/login@v2
+        with:
+          client-id: ${{ env.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+
       - name: Azure ML CLI
         if: env.AZURE_CLIENT_ID != ''
         run: |
-          az extension add --name ml --upgrade --yes --only-show-errors
+          # ml 2.43+ (azure-ai-ml 1.33+) breaks job and model downloads (BatchGetResolvedUrisDto).
+          az extension add --name ml --version 2.42.0 --upgrade --yes --only-show-errors
           az configure --defaults group="$AZURE_RESOURCE_GROUP" workspace="$AZURE_ML_WORKSPACE"
           registry=$(az ml workspace show --query container_registry -o tsv)
           echo "ACR_NAME=${registry##*/}" >> "$GITHUB_ENV"
 
+      # `az ml data create` has no --tags; tags go through --set.
       - name: Register data asset
         if: env.AZURE_CLIENT_ID != '' && env.DRY_RUN != 'true'
         env:
@@ -113,9 +125,9 @@ jobs:
             az ml data create --name "$DATA_NAME" --version "$VERSION" --type uri_file \
               --path .data/history.parquet \
               --description "Elia load history through ${{ steps.snapshot.outputs.last_day }} (ods001 layout)" \
-              --tags source="$SOURCE" last_day="${{ steps.snapshot.outputs.last_day }}" \
-                     weather="${{ steps.weather.outcome == 'success' }}" \
-                     sha256="${{ steps.snapshot.outputs.sha256 }}" commit="$GITHUB_SHA" \
+              --set tags.source="$SOURCE" tags.last_day="${{ steps.snapshot.outputs.last_day }}" \
+                    tags.weather="${{ steps.weather.outcome == 'success' }}" \
+                    tags.sha256="${{ steps.snapshot.outputs.sha256 }}" tags.commit="$GITHUB_SHA" \
               --output none
           fi
 
@@ -183,6 +195,14 @@ jobs:
             echo "::error::Azure ML job $job ended as $status"
             exit 1
           fi
+
+      - name: Azure sign-in after the pipeline
+        if: steps.job.outcome == 'success'
+        uses: azure/login@v2
+        with:
+          client-id: ${{ env.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
 
       - name: Gate decision
         id: gate

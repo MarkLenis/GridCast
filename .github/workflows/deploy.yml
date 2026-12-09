@@ -89,7 +89,8 @@ jobs:
             echo "version=$version" >> "$GITHUB_OUTPUT"
             exit 0
           }
-          az extension add --name ml --upgrade --yes --only-show-errors
+          # ml 2.43+ (azure-ai-ml 1.33+) breaks job and model downloads (BatchGetResolvedUrisDto).
+          az extension add --name ml --version 2.42.0 --upgrade --yes --only-show-errors
           az configure --defaults group="$AZURE_RESOURCE_GROUP" workspace="$AZURE_ML_WORKSPACE"
           version="$REQUESTED"
           if [ -z "$version" ]; then
