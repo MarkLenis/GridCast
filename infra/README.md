@@ -124,6 +124,45 @@ Azure for Students only allows Belgium Central, Italy North, Austria East,
 Switzerland North and France Central, and Static Web Apps is offered in none of
 them. The static website has no `/api` proxy, so the site always shows the snapshot.
 
+## Scheduler
+
+GitHub's cron is best effort and has started `daily` 8-12 hours late. The
+`scheduler` module adds one Consumption Logic App per slot that calls
+`workflow_dispatch` at a fixed Brussels time: `daily` full at 07:15 and 11:30,
+ingest only at 22:55 and 23:10, `watchdog` at 13:00. A few runs a day cost cents.
+
+The GitHub token lives in Key Vault; each Logic App reads it with its managed identity.
+
+1. Create a fine-grained personal access token: repository `MarkLenis/GridCast` only,
+   permission **Actions: Read and write**.
+2. Deploy (the whole template, or the module alone as here):
+
+   ```bash
+   kv=$(az keyvault list -g rg-gridcast --query "[0].name" -o tsv)
+   az deployment group create -g rg-gridcast -f infra/modules/scheduler.bicep \
+     -p location="$(az group show -n rg-gridcast --query location -o tsv)" name=gridcast \
+        tags='{"project":"gridcast"}' keyVaultName="$kv" githubRepository=MarkLenis/GridCast
+   ```
+
+3. Store the token (the vault uses RBAC, so grant yourself write access first):
+
+   ```bash
+   az role assignment create --role "Key Vault Secrets Officer" \
+     --assignee "$(az ad signed-in-user show --query id -o tsv)" \
+     --scope "$(az keyvault show -n "$kv" --query id -o tsv)"
+   az keyvault secret set --vault-name "$kv" -n github-dispatch-token --value "<token>"
+   ```
+
+4. Test one slot, then check that a `watchdog` run appears in GitHub Actions:
+
+   ```bash
+   az rest -m post -u "$(az resource show -g rg-gridcast -n logic-gridcast-watchdog \
+     --resource-type Microsoft.Logic/workflows --query id -o tsv)/triggers/Schedule/run?api-version=2016-06-01"
+   ```
+
+5. `gh variable set SCHEDULER -b azure` so the late GitHub cron runs are skipped.
+   Remove the variable to fall back to GitHub cron.
+
 ## Tear down
 
 ```bash

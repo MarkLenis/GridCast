@@ -13,6 +13,9 @@ param prefix string = 'gridcast'
 @description('GitHub repository allowed to sign in through OIDC, as it appears in the token subject.')
 param githubRepo string = 'MarkLenis@65074181/GridCast@1487414847'
 
+@description('GitHub repository as owner/name, for workflow_dispatch calls.')
+param githubRepository string = 'MarkLenis/GridCast'
+
 @description('GitHub environment allowed to sign in besides the main branch.')
 param githubEnvironment string = 'azure'
 
@@ -47,6 +50,9 @@ param mlComputeVmSize string = 'Standard_DS2_v2'
 @minValue(1)
 @maxValue(2)
 param mlComputeMaxNodes int = 1
+
+@description('Start daily and watchdog from Azure on time instead of GitHub cron.')
+param deployScheduler bool = true
 
 @description('Monthly budget for the resource group, in the billing currency.')
 param budgetAmount int = 30
@@ -153,6 +159,17 @@ module githubIdentity 'modules/github-identity.bicep' = {
   }
 }
 
+module scheduler 'modules/scheduler.bicep' = if (deployScheduler) {
+  name: 'scheduler'
+  params: {
+    location: location
+    name: prefix
+    tags: tags
+    keyVaultName: keyVault.outputs.name
+    githubRepository: githubRepository
+  }
+}
+
 module budget 'modules/budget.bicep' = if (!empty(budgetEmails)) {
   name: 'budget'
   params: {
@@ -176,6 +193,7 @@ output postgresUser string = postgresAdminLogin
 output registryLoginServer string = registry.outputs.loginServer
 output mlWorkspace string = ml.outputs.name
 output mlCompute string = ml.outputs.computeName
+output keyVault string = keyVault.outputs.name
 output aksCluster string = deployAks ? aks!.outputs.name : ''
 // Static website endpoint of the storage account; the `site` workflow turns it on.
 output siteUrl string = storage.outputs.webEndpoint

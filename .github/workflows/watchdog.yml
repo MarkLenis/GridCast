@@ -5,6 +5,7 @@ name: watchdog
 on:
   schedule:
     - cron: "0 12 * * *"
+  # Also dispatched by the Azure scheduler at 13:00 Brussels; see daily.yml.
   workflow_dispatch:
 
 permissions:
@@ -20,7 +21,9 @@ env:
 
 jobs:
   check:
-    if: vars.DAILY_ENABLED == 'true' || github.event_name == 'workflow_dispatch'
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || (vars.DAILY_ENABLED == 'true' && vars.SCHEDULER != 'azure')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
