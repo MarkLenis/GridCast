@@ -17,3 +17,4 @@ resource vault 'Microsoft.KeyVault/vaults@2023-07-01' = {
 }
 
 output id string = vault.id
+output name string = vault.name
