@@ -422,7 +422,10 @@ export function qualityOption(points: QualityPoint[], marks: Mark[], compact = f
     name: key,
     type: "line",
     data: points.map((p) => p[key]),
-    symbol: "none",
+    // A line needs two days; until then each series shows its day as a dot.
+    symbol: points.length < 2 ? "circle" : "none",
+    symbolSize: 7,
+    itemStyle: { color },
     connectNulls: false,
     lineStyle: { color, width, type: dash ?? "solid", cap: "round" },
   });
