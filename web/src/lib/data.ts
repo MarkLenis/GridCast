@@ -37,7 +37,12 @@ async function fetchJson<T>(url: string, timeout = TIMEOUT_MS): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
   try {
-    const response = await fetch(url, { signal: controller.signal, headers: { accept: "application/json" } });
+    // The snapshot changes after every daily run: always revalidate, never show a stale copy.
+    const response = await fetch(url, {
+      cache: "no-cache",
+      signal: controller.signal,
+      headers: { accept: "application/json" },
+    });
     if (!response.ok) throw new NotAvailable(`${url}: HTTP ${response.status}`);
     return (await response.json()) as T;
   } finally {
