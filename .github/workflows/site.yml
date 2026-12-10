@@ -104,10 +104,16 @@ jobs:
 
       # build.format "file" makes /forecast.html; an extension-less copy serves /forecast.
       # A page that is also a folder (/system) resolves to the folder's index.html.
+      # Pages and /data change every run: no-cache makes browsers revalidate (ETag) instead
+      # of showing a stale snapshot. Hashed /_astro assets never change and are cached for a year.
       - name: Upload
         run: |
           az storage blob upload-batch --account-name "$STORAGE_ACCOUNT" --auth-mode login \
-            -d '$web' -s web/dist --overwrite --only-show-errors -o none
+            -d '$web' -s web/dist --overwrite --content-cache-control "no-cache" \
+            --only-show-errors -o none
+          az storage blob upload-batch --account-name "$STORAGE_ACCOUNT" --auth-mode login \
+            -d '$web' --destination-path _astro -s web/dist/_astro --overwrite \
+            --content-cache-control "public, max-age=31536000, immutable" --only-show-errors -o none
           cd web/dist
           find . -name '*.html' ! -name index.html ! -name 404.html | sed 's|^\./||' |
             while read -r f; do
@@ -117,7 +123,8 @@ jobs:
               for name in "${names[@]}"; do
                 az storage blob upload --account-name "$STORAGE_ACCOUNT" --auth-mode login \
                   -c '$web' -n "$name" -f "$f" --overwrite \
-                  --content-type "text/html; charset=utf-8" --only-show-errors -o none
+                  --content-type "text/html; charset=utf-8" --content-cache-control "no-cache" \
+                  --only-show-errors -o none
               done
             done
 
