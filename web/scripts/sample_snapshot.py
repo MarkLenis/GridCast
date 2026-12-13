@@ -1,7 +1,8 @@
 """Write a sample site snapshot from synthetic data, for `npm run dev` and the browser tests.
 
 Uses the same export as the daily run, on an in-memory store: a year of backtest days, a
-daily cycle that started a few weeks ago, runs, decisions and tomorrow's forecast.
+daily cycle that started a few weeks ago, runs, decisions, tomorrow's forecast and
+synthetic day-ahead prices for today and tomorrow.
 
     uv run python web/scripts/sample_snapshot.py --out web/public/data
     uv run python web/scripts/sample_snapshot.py --out web/public/data --degraded
@@ -22,6 +23,7 @@ sys.path.insert(0, str(ROOT))
 
 from gridcast.api.chain import ForecastService  # noqa: E402
 from gridcast.api.export import META_FILE, export  # noqa: E402
+from gridcast.api.prices import PriceFetch  # noqa: E402
 from gridcast.api.serving_model import ServingModel  # noqa: E402
 from gridcast.api.store import StoredForecast  # noqa: E402
 from gridcast.data.backtest import BACKTEST_SOURCE  # noqa: E402
@@ -29,6 +31,7 @@ from gridcast.data.evaluation import score  # noqa: E402
 from gridcast.domain.contract import TIMEZONE, QuantileForecast, day_intervals, local_date  # noqa: E402
 from gridcast.modeling.model import QuantileModel, TrainConfig  # noqa: E402
 from gridcast.settings import Settings  # noqa: E402
+from gridcast.sources.energy_charts import PricePoint, PriceSeries  # noqa: E402
 from tests.api_support import MemoryStore, grid_load  # noqa: E402
 
 HISTORY_DAYS = 400
@@ -274,6 +277,41 @@ def build(now: datetime, degraded: bool) -> MemoryStore:
     return memory
 
 
+def synthetic_prices(now: datetime, tomorrow_published: bool) -> PriceFetch:
+    """Quarter-hour prices with morning and evening peaks and a midday solar dip, EUR/MWh;
+    weekends lower, with a few negative quarters at noon."""
+
+    def fetch(first: date, last: date) -> PriceSeries:
+        points: list[PricePoint] = []
+        day = first
+        while day <= last and (tomorrow_published or day <= local_date(now)):
+            rng = np.random.default_rng(day.toordinal())
+            stamps = day_intervals(day)
+            hours = np.array(
+                [
+                    (t.astimezone(TIMEZONE).hour * 60 + t.astimezone(TIMEZONE).minute) / 60
+                    for t in stamps
+                ]
+            )
+            weekend = day.weekday() >= 5
+            level = (60.0 if weekend else 95.0) + rng.normal(0, 12)
+            curve = (
+                level
+                + 55 * np.exp(-(((hours - 8.25) / 1.6) ** 2))
+                + 80 * np.exp(-(((hours - 18.5) / 2.0) ** 2))
+                - (85 if weekend else 50) * np.exp(-(((hours - 13.0) / 2.2) ** 2))
+                - 25 * np.exp(-(((hours - 3.5) / 2.5) ** 2))
+            )
+            prices = curve + smooth_noise(rng, len(stamps), 4.0) + rng.normal(0, 3, len(stamps))
+            points += [
+                PricePoint(t, round(float(p), 2)) for t, p in zip(stamps, prices, strict=True)
+            ]
+            day += timedelta(days=1)
+        return PriceSeries("BE", now, tuple(points))
+
+    return fetch
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, required=True)
@@ -284,7 +322,11 @@ def main() -> None:
         default=now,
         help="the export time, ISO with offset (default: now)",
     )
-    parser.add_argument("--degraded", action="store_true", help="no model forecast for tomorrow")
+    parser.add_argument(
+        "--degraded",
+        action="store_true",
+        help="no model forecast and no day-ahead prices for tomorrow",
+    )
     args = parser.parse_args()
     now = args.now.astimezone(UTC)
     store = build(now, args.degraded)
@@ -295,7 +337,8 @@ def main() -> None:
     serving = ServingModel(model, "v2")
     settings = Settings(api_key=None)
     service = ForecastService(store, serving, settings, clock=lambda: now)  # type: ignore[arg-type]
-    meta = export(service, settings, args.out)
+    prices = synthetic_prices(now, tomorrow_published=not args.degraded)
+    meta = export(service, settings, args.out, prices)
     meta["exported_at"] = now.isoformat()  # the sample's clock, not the machine's
     (args.out / META_FILE).write_text(json.dumps(meta, separators=(",", ":")) + "\n")
     print(json.dumps(meta, indent=2))

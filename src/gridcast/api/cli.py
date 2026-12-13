@@ -3,9 +3,11 @@
 import argparse
 import json
 import logging
+from functools import partial
 from pathlib import Path
 from typing import Any
 
+import httpx
 import uvicorn
 from fastapi import FastAPI
 
@@ -16,6 +18,7 @@ from gridcast.api.export import export
 from gridcast.api.serving_model import load_serving_model
 from gridcast.api.store import SqlStore, make_api_engine
 from gridcast.settings import Settings, get_settings
+from gridcast.sources.energy_charts import EnergyChartsClient
 
 
 def build_app(settings: Settings) -> FastAPI:
@@ -37,6 +40,10 @@ def _serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def http_client(settings: Settings) -> httpx.Client:
+    return httpx.Client(timeout=settings.http_timeout_seconds)
+
+
 def _site_export(args: argparse.Namespace) -> int:
     settings = get_settings()
     if args.model is not None:
@@ -44,8 +51,10 @@ def _site_export(args: argparse.Namespace) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     engine = make_api_engine(settings)
     try:
-        service = ForecastService(SqlStore(engine), load_serving_model(settings), settings)
-        meta = export(service, settings, args.out)
+        with http_client(settings) as client:
+            prices = EnergyChartsClient(client, str(settings.energy_charts_url))
+            service = ForecastService(SqlStore(engine), load_serving_model(settings), settings)
+            meta = export(service, settings, args.out, partial(prices.prices, settings.price_zone))
     finally:
         engine.dispose()
     print(json.dumps(meta))

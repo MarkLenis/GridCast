@@ -96,22 +96,3 @@ export async function mockElia(page: Page, now: Date, mode: "ok" | "down" = "ok"
   );
 }
 
-/** Day-ahead prices for 8 and 9 Dec. The sample snapshot only holds them once the export writes
- * prices, so the tests add them to the snapshot index and serve them here. */
-export async function mockPrices(page: Page) {
-  const files: Record<string, string> = { "/v1/prices/today": "prices/today.json", "/v1/prices/tomorrow": "prices/tomorrow.json" };
-  await page.route("**/data/index.json", async (route: Route) => {
-    const res = await route.fetch();
-    route.fulfill({ response: res, json: { ...(await res.json()), ...files } });
-  });
-  const day = (d: string, start: number) => {
-    const timestamps = Array.from({ length: 96 }, (_, i) => new Date(start + i * STEP).toISOString().replace(".000Z", "Z"));
-    const price = timestamps.map((_, i) => {
-      const h = i / 4;
-      return Math.round((95 + 45 * Math.sin(((h - 3) / 24) * 4 * Math.PI) - 30 * Math.exp(-((h - 13) ** 2) / 4)) * 100) / 100;
-    });
-    return { day: d, zone: "BE", unit: "EUR/MWh", source: "Energy-Charts, Bundesnetzagentur | SMARD.de", fetched_at: "2026-12-08T07:30:00Z", timestamps, price };
-  };
-  await page.route("**/data/prices/today.json", (r: Route) => r.fulfill({ json: day("2026-12-08", Date.parse("2026-12-07T23:00:00Z")) }));
-  await page.route("**/data/prices/tomorrow.json", (r: Route) => r.fulfill({ json: day("2026-12-09", Date.parse("2026-12-08T23:00:00Z")) }));
-}

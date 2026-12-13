@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { mockElia, mockPrices } from "./elia-mock";
+import { mockElia } from "./elia-mock";
 
 // The sample snapshot is exported for this moment (see the web workflow).
 const NOW = new Date("2026-12-08T10:00:00Z");
@@ -33,7 +33,6 @@ async function open(page: Page, path: string, now = NOW, elia: "ok" | "down" = "
   });
   await page.clock.setFixedTime(now);
   await mockElia(page, now, elia);
-  await mockPrices(page);
   await page.goto(path);
   await expect(badge(page)).toBeVisible();
   return errors;

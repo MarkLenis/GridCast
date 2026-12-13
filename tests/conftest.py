@@ -30,6 +30,14 @@ def elia_records(name: str) -> list[dict[str, Any]]:
     return records
 
 
+def energy_charts_body(days: str) -> dict[str, Any]:
+    """Energy-Charts /price?bzn=BE answers recorded on 2026-12-13 around 03:40 UTC, named by
+    start_end; 2026-12-13_2026-12-14 holds today only, as tomorrow was not published yet."""
+    with gzip.open(FIXTURES / f"energy_charts_be_{days}.json.gz", "rt") as file:
+        body: dict[str, Any] = json.load(file)
+    return body
+
+
 def elia_handler(
     ods001: list[dict[str, Any]], ods002: list[dict[str, Any]], calls: list[str] | None = None
 ) -> Handler:

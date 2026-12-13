@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     weather_latitude: float = 50.85
     weather_longitude: float = 4.35
 
+    # Day-ahead prices for the site (Energy-Charts, about 2 requests a minute allowed).
+    energy_charts_url: HttpUrl = HttpUrl("https://api.energy-charts.info")
+    price_zone: str = "BE"
+
     http_timeout_seconds: float = 60.0
 
     # Storage: PostgreSQL for validated data, a raw store for source responses as received.

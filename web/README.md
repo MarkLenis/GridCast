@@ -27,8 +27,12 @@ Every island asks for an API path such as `/v1/history?days=7&resolution=15min`
 straight from Elia Open Data's Explore API, which allows any origin (`src/lib/elia.ts`). The
 tomorrow signal is load forecast minus Elia's wind and solar forecasts, rated against thirds of
 the measured residual over the last 28 days (`src/lib/signal.ts`). Without Elia the home page
-falls back to the charging window. Prices are in the snapshot only: Energy-Charts does not
-allow browsers.
+falls back to the charging window.
+
+Day-ahead prices (`/v1/prices/today`, `/v1/prices/tomorrow`, Energy-Charts, CC BY 4.0) exist only
+in the snapshot, since Energy-Charts does not allow browsers: the live API answers them with 404
+and the page reads the snapshot file. Their type is `PricesOut` in `src/gridcast/api/schemas.py`;
+tomorrow is under `missing` until it is published, early afternoon Brussels time.
 
 Types come from the API: `uv run gridcast openapi --out web/openapi.json && npm run types`.
 CI fails when they drift.
@@ -41,7 +45,7 @@ uv run python scripts/sample_snapshot.py --out public/data   # synthetic data, n
 npm run dev
 ```
 
-`--degraded` leaves out tomorrow's model forecast to show the Elia fallback.
+`--degraded` leaves out tomorrow's model forecast and prices to show the Elia fallback.
 
 ## Test
 
@@ -52,7 +56,7 @@ npx playwright test       # the built site without an API, desktop and 375 px
 ```
 
 The browser tests expect the sample exported with `--now 2026-12-08T07:30:00+00:00`, and answer
-Elia's requests and the price files with synthetic data (`e2e/elia-mock.ts`). Locally,
+Elia's requests with synthetic data (`e2e/elia-mock.ts`). Locally,
 point them at the preinstalled Chromium with `PW_CHROMIUM=/path/to/chromium`.
 
 ## Deploy
