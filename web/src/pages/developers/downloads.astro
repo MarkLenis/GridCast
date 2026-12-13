@@ -1,0 +1,8 @@
+---
+import Base from "../../layouts/Base.astro";
+import Data from "../../islands/Data";
+---
+
+<Base title="Downloads" current="developers" description="Download every series behind GridCast: load forecasts, measured load, wind, solar and the tomorrow signal.">
+  <Data client:load />
+</Base>
