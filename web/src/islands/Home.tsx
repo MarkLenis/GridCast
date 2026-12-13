@@ -23,6 +23,8 @@ export default function Home() {
   const [hours, setHours] = useState<Hours>(3);
   const tomorrow = useTomorrow();
   const signal = tomorrow?.signal?.renewables ? tomorrow.signal : null;
+  // Elia's wind and solar can take seconds: hold the strip's place so nothing jumps when it lands.
+  const signalLoading = !tomorrow && !!site?.forecast;
   const windows = useData<Windows>(paths.windows(hours));
   const metrics = useData<WindowMetrics>(paths.windowMetrics(hours));
   const status = useData<Status>(paths.status);
@@ -72,8 +74,8 @@ export default function Home() {
         )}
       </div>
 
-      {signal && (
-        <div className="blueprint strip-card" data-testid="home-strip">
+      {(signal || signalLoading) && (
+        <div className="blueprint strip-card" data-testid={signal ? "home-strip" : "home-strip-loading"} aria-busy={!signal}>
           <i className="corner tl" />
           <i className="corner tr" />
           <i className="corner bl" />
@@ -81,12 +83,16 @@ export default function Home() {
           <span className="strip-head">
             <span className="strip-legend">
               <strong>Tomorrow, hour by hour</strong>
-              {LEVELS.map((l) => (
-                <span key={l}>
-                  <Swatch level={l} />
-                  {signal.counts[l]} {LEVEL_NAME[l]}
-                </span>
-              ))}
+              {signal ? (
+                LEVELS.map((l) => (
+                  <span key={l}>
+                    <Swatch level={l} />
+                    {signal.counts[l]} {LEVEL_NAME[l]}
+                  </span>
+                ))
+              ) : (
+                <span className="muted">Reading Elia's wind and solar forecasts…</span>
+              )}
             </span>
           </span>
           <HourStrip cells={cellsOf(signal)} compact={compact} />

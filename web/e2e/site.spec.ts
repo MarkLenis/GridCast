@@ -54,6 +54,29 @@ test("home leads with the charging window and shows the signal below", async ({ 
   for (const [name, href] of [["Quality", "/quality"], ["Pipeline", "/pipeline"], ["API", "/developers"]])
     await expect(page.locator("a.card-link").filter({ hasText: new RegExp(`^${name}`) })).toHaveAttribute("href", href);
 });
+test("home holds the strip's place while Elia loads and keeps the signal for the next visit", async ({ page }) => {
+  await page.clock.setFixedTime(NOW);
+  await mockElia(page, NOW);
+  // Elia is slow: the strip's place is held until its answer lands.
+  await page.route("https://opendata.elia.be/**", async (route) => {
+    await new Promise((r) => setTimeout(r, 1_500));
+    await route.fallback();
+  });
+  await page.goto("/");
+  await expect(page.getByTestId("home-strip-loading")).toBeVisible();
+  await expect(page.getByTestId("home-strip")).toContainText(/\d+ Green/);
+  const counts = await page.getByTestId("home-strip").locator(".strip-legend").textContent();
+  // On the next visit the same forecast's signal comes from the browser, with no request to Elia.
+  let asked = 0;
+  await page.route("https://opendata.elia.be/**", (route) => {
+    asked += 1;
+    return route.abort();
+  });
+  await page.reload();
+  await expect(page.getByTestId("home-strip").locator(".strip-legend")).toHaveText(counts ?? "");
+  expect(asked).toBe(0);
+});
+
 test("without Elia home falls back to the charging window", async ({ page }) => {
   const errors = await open(page, "/", NOW, "down");
   await expect(page.getByTestId("headline")).toHaveText(/^Tomorrow, charge between \d\d:\d\d and \d\d:\d\d\.$/);
