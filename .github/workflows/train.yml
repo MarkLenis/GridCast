@@ -291,4 +291,6 @@ jobs:
     uses: ./.github/workflows/deploy.yml
     with:
       model: ${{ needs.train.outputs.registered }}
+      # The cluster only runs while a new model is rolled out and checked.
+      start_cluster: stop-after
     secrets: inherit

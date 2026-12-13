@@ -68,8 +68,8 @@ Measured with the 10-year v1 model in the production image, read-only root files
 | Analysis job | 50m CPU, 192 Mi | 0.5 CPU, 256 Mi |
 
 During a canary the cluster holds three API pods and one analysis pod: about 1 GiB of
-requests on two B2s nodes (2 vCPU, 4 GiB each, about 3 GiB allocatable). The B-series CPU
-runs on burst credits; the API idles near zero and only model loading at startup is a burst.
+requests on one DS2_v2 node (2 vCPU, 7 GiB, about 5 GiB allocatable next to the system pods).
+Topology spread is `ScheduleAnyway`, so all pods share the one node.
 
 ## Security and simplifications
 
@@ -99,8 +99,12 @@ shadow period instead) and on demand:
    It is downloaded into `models/serving/` and baked into the image as `gridcast:<version>`.
 2. **Image**: `<registry>/gridcast:<api>-<commit>-m<version>` (API semver from `pyproject.toml`),
    pushed to ACR; an existing tag is reused.
-3. **Cluster stopped or absent**: the run ends here with a warning, the rollout is pending.
-   After `az aks start`, run `deploy` again (the image is reused).
+3. **Cluster stopped**: runs from `train` and manual runs start it (`start_cluster`,
+   default `stop-after`), roll out, check, and stop it again, also when the rollout fails;
+   `keep-running` leaves it on for a demo. Deploys after `ci` only push the image and leave
+   the rollout pending. An absent cluster always ends the run here with a warning.
+   Trade-off: while the cluster is stopped the API on AKS is offline; the daily pipeline,
+   the database and the static site do not depend on it.
 4. **Rollout**: migrations (`gridcast db upgrade`), Argo Rollouts controller install or
    upgrade, `kustomize build k8s | kubectl apply`, wait for the canary to finish.
 5. **Check from outside**: `gridcast smoke` against the LoadBalancer IP from the runner.
@@ -124,7 +128,8 @@ Azure ML) and AcrPush on the registry; AKS pulls with its kubelet identity (AcrP
 
 ## Cost
 
-AKS itself (`infra/README.md`): about 2.3 EUR/day with two B2s nodes running, about
+AKS itself (`infra/README.md`): about 3.3 EUR/day with one DS2_v2 node running (only while
+`train` or a manual `deploy` rolls out, see above), about
 0.11 EUR/day for the outbound public IP while stopped. The LoadBalancer Service adds a
 second public IP at about the same price, also while the cluster is stopped; deleting the
 Service (or the namespace) releases it. Images in ACR fall within the included storage.
