@@ -7,7 +7,7 @@ import { windowTrack } from "../lib/metrics";
 import { ready, staleNote, useCompact, useData, useSite } from "../lib/site";
 import { dayLabel, degradedNote, sampleJson, windowRange } from "../lib/text";
 import { dayDate, mw, shortDate, utcOffset } from "../lib/time";
-import { HOURS, type Hours } from "./Home";
+import { HOURS, type Hours } from "../lib/signal";
 
 const SNAPSHOT_FILE = (hours: number) => `/data/charging-windows/tomorrow-${hours}h.json`;
 

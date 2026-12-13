@@ -24,6 +24,18 @@ export const C = {
   amberText: "#6f4100",
   amberLine: "#875814",
   green: "#2e9e52",
+  // Fuel palette and signal scale (design 6i; oklch tokens in site.css).
+  fuelNuclear: "#7b6793",
+  fuelGas: "#ba7a5e",
+  fuelOffshore: "#3b5e81",
+  fuelOnshore: "#89b1cd",
+  fuelSolar: "#e2c97d",
+  fuelHydro: "#68ada8",
+  fuelOther: "#a2a5aa",
+  fuelImports: "#3f4348",
+  sigLow: "#458b68",
+  sigMid: "#c29647",
+  sigHigh: "#bd6254",
 } as const;
 
 export const FONT_BODY = "Barlow, system-ui, sans-serif";

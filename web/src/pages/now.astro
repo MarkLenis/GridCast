@@ -1,0 +1,8 @@
+---
+import Base from "../layouts/Base.astro";
+import Now from "../islands/Now";
+---
+
+<Base title="Now" current="now" description="What Belgium's electricity is made of right now: generation by fuel, load, imports and carbon intensity.">
+  <Now client:load />
+</Base>

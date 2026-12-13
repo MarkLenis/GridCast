@@ -1,6 +1,6 @@
 ---
-import Base from "../layouts/Base.astro";
-import ModelHead from "../islands/ModelHead";
+import Base from "../../layouts/Base.astro";
+import ModelHead from "../../islands/ModelHead";
 
 // Evidence fixed at build time: docs/model-v1.md and docs/model-v2.md, the 52 weeks to 2026-12-06.
 const backtest = [
@@ -38,8 +38,7 @@ const features = [
 const inSet = (since: string, set: string) => sets.indexOf(set) >= sets.indexOf(since);
 ---
 
-<Base title="Model" current="quality" tight description="The forecasting model behind GridCast: features, promotion gate and a year-long backtest.">
-  <nav class="tabs" aria-label="Quality and model"><a href="/quality">Quality</a><a href="/model" aria-current="page">Model</a></nav>
+<Base title="Model" current="forecast" description="The forecasting model behind GridCast: features, promotion gate and a year-long backtest.">
   <ModelHead client:load />
 
   <div class="split wide">

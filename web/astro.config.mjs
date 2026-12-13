@@ -8,4 +8,10 @@ export default defineConfig({
   trailingSlash: "never",
   build: { format: "file" },
   integrations: [react()],
+  // Charging, Quality and Model moved under Tomorrow and Forecast (design 6j).
+  redirects: {
+    "/charging": "/tomorrow/charging",
+    "/quality": "/forecast/quality",
+    "/model": "/forecast/model",
+  },
 });

@@ -104,7 +104,7 @@ export function dayOption({ forecast, elia, best, peak, ranked, compact = false,
         label: label
           ? {
               show: true,
-              position: "insideTop",
+              position: label === "Avoid" ? "insideBottom" : "insideTop",
               distance: rank ? 12 : 5,
               color: fill === C.tealFill ? C.tealText : C.amberText,
               fontFamily: rank ? FONT_HEADING : FONT_BODY,
