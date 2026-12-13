@@ -483,8 +483,8 @@ dl.facts dd { margin: 0; }
 .contract-fields .input { width: 100%; }
 .contract-fields .vat { padding-bottom: 10px; white-space: nowrap; }
 @media (max-width: 640px) {
-  .grid-4.keep .fresh { white-space: normal; align-items: flex-start; max-width: 100%; }
-  .grid-4.keep .fresh i { margin-top: 5px; }
+  .grid-4.keep .fresh { display: block; white-space: normal; max-width: 100%; }
+  .grid-4.keep .fresh i { display: inline-block; margin-right: 6px; }
   .map-frame text:not(.name) { display: none; }
   .map-frame text.name { font-size: 30px; }
   .map-frame text.be-label { font-size: 34px; }
