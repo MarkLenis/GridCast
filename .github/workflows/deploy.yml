@@ -197,18 +197,43 @@ jobs:
           kubectl rollout status -n argo-rollouts deployment/argo-rollouts --timeout 5m
 
       # A changed image or secret starts the canary; the analysis decides (k8s/analysis.yaml).
+      # The outcome goes to the decisions journal (site, /v1/decisions): a model that reaches
+      # AKS for the first time is `promoted`, an aborted canary `rolled_back`.
       - name: Roll out
         if: steps.cluster.outputs.state == 'Running'
         env:
           IMAGE: ${{ steps.image.outputs.image }}
+          MODEL_VERSION: ${{ steps.model.outputs.version }}
         run: |
           {
             echo "database-url=$GRIDCAST_DATABASE_URL"
             if [ -n "$GRIDCAST_API_KEY" ]; then echo "api-key=$GRIDCAST_API_KEY"; fi
           } > k8s/secrets.env
+          previous=$(kubectl get rollout "$ROLLOUT" -n "$NAMESPACE" \
+            -o jsonpath='{.spec.template.spec.containers[0].image}' 2> /dev/null || true)
           (cd k8s && kustomize edit set image "gridcast=$IMAGE")
           kustomize build k8s | kubectl apply -f -
+          set +e
           kubectl argo rollouts status "$ROLLOUT" -n "$NAMESPACE" --timeout 15m
+          code=$?
+          set -e
+          version="${MODEL_VERSION##*:}"
+          features=$(jq -r '.config.feature_set // empty' models/serving/model.json)
+          tag="${IMAGE##*:}"
+          before="${previous##*:}"
+          before="${before:-nothing}"
+          if [ "$code" = 0 ]; then
+            uv run gridcast journal decision --kind promoted --if-changed \
+              --model-version "$version" ${features:+--features "$features"} \
+              --summary "Canary passed on AKS: image $tag, previously $before" \
+              || echo "::warning::could not journal the promotion"
+          else
+            uv run gridcast journal decision --kind rolled_back \
+              --model-version "$version" ${features:+--features "$features"} \
+              --summary "Canary failed on AKS: image $tag aborted, $before keeps serving" \
+              || echo "::warning::could not journal the rollback"
+          fi
+          exit "$code"
 
       - name: Check from outside
         id: public

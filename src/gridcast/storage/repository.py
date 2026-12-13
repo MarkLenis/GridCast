@@ -322,6 +322,18 @@ def record_decision(conn: Connection, **values: Any) -> None:
     conn.execute(insert(DECISIONS).values(**values))
 
 
+def latest_decision(conn: Connection, kind: str) -> dict[str, Any] | None:
+    """The newest decision of one kind, or None."""
+    query = (
+        select(DECISIONS)
+        .where(DECISIONS.c.kind == kind)
+        .order_by(DECISIONS.c.decided_at.desc(), DECISIONS.c.id.desc())
+        .limit(1)
+    )
+    row = conn.execute(query).mappings().first()
+    return dict(row) if row is not None else None
+
+
 def read_decisions(conn: Connection, limit: int) -> list[dict[str, Any]]:
     """Latest decisions first."""
     query = (

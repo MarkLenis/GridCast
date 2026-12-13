@@ -107,7 +107,10 @@ shadow period instead) and on demand:
    the database and the static site do not depend on it.
 4. **Rollout**: migrations (`gridcast db upgrade`), Argo Rollouts controller install or
    upgrade, `kustomize build k8s | kubectl apply`, wait for the canary to finish.
-5. **Check from outside**: `gridcast smoke` against the LoadBalancer IP from the runner.
+5. **Journal**: a model that reaches AKS for the first time is recorded as `promoted`, an
+   aborted canary as `rolled_back` (`gridcast journal decision`); the site's Decisions table
+   and `/v1/decisions` show both.
+6. **Check from outside**: `gridcast smoke` against the LoadBalancer IP from the runner.
    The job summary shows the address.
 
 **Fallback when Azure ML is down.** Deploying depends on the Azure ML registry for the model.

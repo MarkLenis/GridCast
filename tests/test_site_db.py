@@ -131,6 +131,9 @@ def test_journal_records_decisions_and_runs(
     assert run_cli("journal", "decision", "--kind", "promoted", "--model-version", "3",
                    "--features", "v2", "--summary", "canary held for 24 h") == 0  # fmt: skip
     assert run_cli("journal", "run", "--command", "train", "--status", "ok") == 0
+    # A redeploy of the same model is no new promotion.
+    assert run_cli("journal", "decision", "--kind", "promoted", "--model-version", "3",
+                   "--summary", "again", "--if-changed") == 0  # fmt: skip
 
     with cli_db.connect() as conn:
         decisions = repository.read_decisions(conn, 10)
