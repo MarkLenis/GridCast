@@ -1,20 +1,18 @@
 import { useMemo, useState } from "react";
-import { DayChart } from "../components/DayChart";
-import { EChart } from "../components/EChart";
-import { Banner, Blueprint, Check, Empty } from "../components/ui";
+import { EChart } from "./EChart";
+import { Blueprint, Check, Empty } from "./ui";
 import { maeStripOption, pastOption } from "../lib/charts";
-import { type Decisions, type History, type Windows, paths } from "../lib/data";
+import { type Decisions, type History, paths } from "../lib/data";
 import { lifecycleMarks } from "../lib/marks";
-import { ready, staleNote, useCompact, useData, useSite } from "../lib/site";
-import { dayLabel, degradedNote } from "../lib/text";
+import { ready, useData } from "../lib/site";
+import { dayLabel } from "../lib/text";
 import { mw } from "../lib/time";
 
-export const RANGES = ["Tomorrow", "1 d", "3 d", "7 d", "30 d", "90 d", "All"] as const;
-export type Range = (typeof RANGES)[number];
+export type Range = "1 d" | "3 d" | "7 d" | "30 d" | "90 d" | "All";
 type Resolution = "15min" | "hour" | "day";
 
 /** The snapshot holds these; the live API answers the same requests. */
-export const RANGE_QUERY: Record<Exclude<Range, "Tomorrow">, [number | null, Resolution]> = {
+export const RANGE_QUERY: Record<Range, [number | null, Resolution]> = {
   "1 d": [1, "15min"],
   "3 d": [3, "15min"],
   "7 d": [7, "15min"],
@@ -45,7 +43,8 @@ export function stripNote(h: History): string {
   return `${back.length ? "Backtest mean" : "Mean"} ${mw(mean(scored.map((d) => d.mae)))} MW over ${n(scored.length)}`;
 }
 
-function Past({ range, compact }: { range: Exclude<Range, "Tomorrow">; compact: boolean }) {
+/** Forecast against measured load over a past range, with the daily error strip under it. */
+export function PastLoad({ range, compact }: { range: Range; compact: boolean }) {
   const [days, resolution] = RANGE_QUERY[range];
   const history = useData<History>(paths.history(days, resolution));
   const decisions = useData<Decisions>(paths.decisions);
@@ -75,7 +74,7 @@ function Past({ range, compact }: { range: Exclude<Range, "Tomorrow">; compact: 
     <div className="stack gap-12">
       {compact ? (
         <div className="stack gap-6">
-          <h4 className="chart-title">{title}</h4>
+          <h4 className="chart-title">Forecast against measured load</h4>
           <div className="small muted">
             {sub}
             <br />
@@ -85,7 +84,7 @@ function Past({ range, compact }: { range: Exclude<Range, "Tomorrow">; compact: 
       ) : (
         <div className="row between baseline gap-20">
           <div className="section-title">
-            <h4 className="chart-title">{title}</h4>
+            <h4 className="chart-title">Forecast against measured load</h4>
             <span className="sm muted">{sub}</span>
           </div>
           <span className="sm muted">{pass}</span>
@@ -134,51 +133,5 @@ function Past({ range, compact }: { range: Exclude<Range, "Tomorrow">; compact: 
         <div style={{ height: 8 }} />
       </Blueprint>
     </div>
-  );
-}
-
-function Tomorrow({ compact }: { compact: boolean }) {
-  const site = useSite();
-  const windows = useData<Windows>(paths.windows(3));
-  if (!site) return <Empty>Loading…</Empty>;
-  const f = site.forecast;
-  if (!f) return <Empty>The forecast for tomorrow is not available yet. It is published every morning by the daily run.</Empty>;
-  return (
-    <div className="stack gap-12">
-      {site.stale && !site.degraded && <Banner>{staleNote(site)}</Banner>}
-      {f.degraded && <Banner filled>{degradedNote(f)}</Banner>}
-      <DayChart
-        forecast={f}
-        windows={ready(windows) ? windows : null}
-        compact={compact}
-        footer={
-          <div className="json-links" data-testid="json-links">
-            <span>The same JSON the API returns:</span>
-            <a href="/data/forecasts/tomorrow.json">/data/forecasts/tomorrow.json</a>
-            {!f.degraded && <a href="/data/forecasts/tomorrow-elia.json">/data/forecasts/tomorrow-elia.json</a>}
-          </div>
-        }
-      />
-    </div>
-  );
-}
-
-export default function Forecast() {
-  const compact = useCompact();
-  const [range, setRange] = useState<Range>("Tomorrow");
-  return (
-    <>
-      <div className="stack gap-20 start">
-        <h1 className="display md">Forecast and measured load</h1>
-        <div className="ranges" role="group" aria-label="Range">
-          {RANGES.map((r) => (
-            <button key={r} type="button" className="seg-opt" aria-pressed={r === range} onClick={() => setRange(r)}>
-              {r}
-            </button>
-          ))}
-        </div>
-      </div>
-      {range === "Tomorrow" ? <Tomorrow compact={compact} /> : <Past key={range} range={range} compact={compact} />}
-    </>
   );
 }

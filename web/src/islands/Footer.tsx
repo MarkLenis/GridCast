@@ -12,8 +12,8 @@ export default function Footer({ short = false }: { short?: boolean }) {
     return (
       <footer className="footer">
         <div>{line}</div>
-        <div>Data: Elia Open Data, Energy-Charts and SMARD.de, CC BY 4.0.</div>
-        <div>Weather: Open-Meteo.</div>
+        <div>Data: Elia Open Data, CC BY 4.0. Weather: Open-Meteo.</div>
+        <div>Code: github.com/MarkLenis/GridCast</div>
       </footer>
     );
   return (
@@ -24,8 +24,8 @@ export default function Footer({ short = false }: { short?: boolean }) {
         Elia.
       </div>
       <div>
-        Prices: <a href="https://energy-charts.info">Energy-Charts</a> and <a href="https://www.smard.de">SMARD.de</a>, CC BY 4.0.
-        Weather: <a href="https://open-meteo.com">Open-Meteo</a>.
+        Weather: <a href="https://open-meteo.com">Open-Meteo</a>. Code: <a href="https://github.com/MarkLenis/GridCast">github.com/MarkLenis/GridCast</a>, a course
+        project in MLOps.
       </div>
     </footer>
   );

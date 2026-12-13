@@ -1,24 +1,26 @@
+import { useState } from "react";
 import { DayChart } from "../components/DayChart";
 import { Fresh, HourStrip, Swatch, cellsOf } from "../components/signal";
-import { Arrow, Banner, Empty } from "../components/ui";
+import { Arrow, Banner, Empty, Seg } from "../components/ui";
+import { WindowList } from "../components/Windows";
 import { type Status, type WindowMetrics, type Windows, paths } from "../lib/data";
 import { windowTrack } from "../lib/metrics";
 import { ready, staleNote, useCompact, useData, useSite } from "../lib/site";
-import { LEVELS, LEVEL_NAME } from "../lib/signal";
+import { HOURS, type Hours, LEVELS, LEVEL_NAME } from "../lib/signal";
 import { dayLabel, degradedNote, windowClock } from "../lib/text";
 import { useTomorrow } from "../lib/tomorrow";
 
-// One entry per audience (design 3a): at home, curious, data.
+// One entry per other section of the site: how good the model is, how it runs, how to use it.
 const ENTRIES = [
-  { href: "/tomorrow", title: "At home", text: "When to run the wash, the charger or the boiler tomorrow." },
-  { href: "/now", title: "Curious", text: "What Belgium's electricity is made of right now, and who it trades with." },
-  { href: "/data", title: "Data", text: "Download the series and check the forecasts yourself." },
+  { href: "/quality", title: "Quality", text: "How close the forecast came to measured load, against Elia and a naive baseline." },
+  { href: "/pipeline", title: "Pipeline", text: "How the model is retrained in Azure ML, gated and served on AKS." },
+  { href: "/developers", title: "API", text: "Read the charging windows from a fleet's own system, or download the data." },
 ];
 
 export default function Home() {
   const site = useSite();
   const compact = useCompact();
-  const hours = 3;
+  const [hours, setHours] = useState<Hours>(3);
   const tomorrow = useTomorrow();
   const signal = tomorrow?.signal?.renewables ? tomorrow.signal : null;
   const windows = useData<Windows>(paths.windows(hours));
@@ -53,7 +55,8 @@ export default function Home() {
         <h1 className="display" style={{ maxWidth: 900 }} data-testid="headline">
           {headline}
         </h1>
-        <p className="lead">The hours of lowest expected grid load tomorrow, the best time to charge.</p>
+        <p className="lead">The {hours} hours of lowest expected grid load tomorrow, the best time to charge.</p>
+        <Seg options={HOURS} value={hours} onChange={setHours} label="Charging session length" className="teal-on fill" render={(h) => `${h} h`} />
         {tomorrow?.eliaError && forecast && (
           <Fresh state="missing">Elia's wind and solar forecasts could not be loaded: no signal shown</Fresh>
         )}
@@ -70,7 +73,7 @@ export default function Home() {
       </div>
 
       {signal && (
-        <a className="blueprint strip-card" href="/tomorrow" data-testid="home-strip">
+        <div className="blueprint strip-card" data-testid="home-strip">
           <i className="corner tl" />
           <i className="corner tr" />
           <i className="corner bl" />
@@ -85,14 +88,17 @@ export default function Home() {
                 </span>
               ))}
             </span>
-            <span className="row gap-6 nowrap" style={{ fontWeight: 500 }}>
-              {!compact && "Full signal and best window"}
-              <Arrow />
-            </span>
           </span>
           <HourStrip cells={cellsOf(signal)} compact={compact} />
-          {!compact && <span className="sm muted">Green: wind and sun cover the most of the load. Amber: in between. Red: conventional plants carry the most.</span>}
-        </a>
+          <span className="sm muted">Green: wind and sun cover the most of the load. Amber: in between. Red: conventional plants carry the most.</span>
+        </div>
+      )}
+
+      {ready(windows) && windows.best.length > 0 && (
+        <div className="grid-2">
+          <WindowList kind="best" windows={windows.best} day={windows.target_day} />
+          <WindowList kind="peak" windows={windows.peak} day={windows.target_day} />
+        </div>
       )}
 
       <div className="grid-3">
@@ -111,7 +117,7 @@ export default function Home() {
         ))}
       </div>
 
-      <a className="status-bar" href="/system" data-testid="status-bar">
+      <a className="status-bar" href="/pipeline" data-testid="status-bar">
         <span>{facts.join(" · ")}</span>
         <span className="go">How it runs</span>
       </a>
