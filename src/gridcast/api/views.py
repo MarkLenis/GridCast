@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 from fastapi import HTTPException
 
+from gridcast import __version__
 from gridcast.api.chain import MODEL_SOURCE, ForecastService, ServedForecast
 from gridcast.api.chain import elia_forecast as chain_elia_forecast
 from gridcast.api.quality import error_summary, window_summary
@@ -152,7 +153,9 @@ def model(service: ForecastService, ready: bool) -> ModelOut:
         raise HTTPException(404, "no model in this image")
     served = service.model.model
     metadata = {**served.metadata, "margin": served.margin, "config": asdict(served.config)}
-    return ModelOut(version=service.model.version, ready=ready, metadata=metadata)
+    return ModelOut(
+        version=service.model.version, api_version=__version__, ready=ready, metadata=metadata
+    )
 
 
 # --- quality ---------------------------------------------------------------------

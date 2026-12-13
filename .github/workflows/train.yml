@@ -2,7 +2,9 @@ name: train
 
 # Weekly retraining in Azure ML: backtest -> promotion gate -> final model.
 # Monday 11:00 UTC, after Elia's ods001 batch and the midday `daily` run have the weekend.
-# The model is registered (stage=challenger) only when the gate passes.
+# The model is registered (stage=challenger) only when the gate passes; a registered model
+# that needs no shadow period then goes to AKS through `deploy` (DEPLOY_ENABLED=true, or
+# a manual run with `deploy` checked).
 on:
   schedule:
     - cron: "0 11 * * 1"
@@ -21,6 +23,10 @@ on:
         description: Only write the job spec; create nothing in Azure
         type: boolean
         default: false
+      deploy:
+        description: Deploy a registered model to AKS
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -56,6 +62,7 @@ jobs:
     timeout-minutes: 120
     outputs:
       registered: ${{ steps.register.outputs.version }}
+      shadow: ${{ steps.gate.outputs.shadow }}
     steps:
       - name: Start time
         id: start
@@ -218,6 +225,7 @@ jobs:
           echo "evaluation=$evaluation" >> "$GITHUB_OUTPUT"
           echo "model=$(dirname "$(find .data/result/model -maxdepth 4 -name model.json | head -n 1)")" >> "$GITHUB_OUTPUT"
           echo "passed=$(jq -r .passed "$evaluation/gate.json")" >> "$GITHUB_OUTPUT"
+          echo "shadow=$(jq -r .shadow "$evaluation/gate.json")" >> "$GITHUB_OUTPUT"
           uv run gridcast pipeline summary --evaluation "$evaluation" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Register model
@@ -271,3 +279,16 @@ jobs:
             .data/result
           if-no-files-found: ignore
           retention-days: 30
+
+  # A new feature set (gate kind new_version) waits for its shadow period; a refresh or a
+  # first model is rolled out at once, through the same canary as every other deploy.
+  deploy:
+    needs: train
+    if: >-
+      needs.train.outputs.registered != '' && needs.train.outputs.shadow != 'required' &&
+      ((github.event_name == 'schedule' && vars.DEPLOY_ENABLED == 'true') ||
+       (github.event_name == 'workflow_dispatch' && inputs.deploy))
+    uses: ./.github/workflows/deploy.yml
+    with:
+      model: ${{ needs.train.outputs.registered }}
+    secrets: inherit

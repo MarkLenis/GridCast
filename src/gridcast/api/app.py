@@ -6,6 +6,8 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Path, Query, Request
 from fastapi.responses import JSONResponse
+from starlette.middleware.base import RequestResponseEndpoint
+from starlette.responses import Response
 
 from gridcast import __version__
 from gridcast.api import views
@@ -66,6 +68,12 @@ def create_app(service: ForecastService, settings: Settings) -> FastAPI:
 
     app = FastAPI(title="GridCast", version=__version__)
     v1 = APIRouter(prefix="/v1", dependencies=[Depends(require_key)])
+
+    @app.middleware("http")
+    async def api_version(request: Request, call_next: RequestResponseEndpoint) -> Response:
+        response = await call_next(request)
+        response.headers["X-API-Version"] = __version__
+        return response
 
     @app.exception_handler(GridcastError)
     def unavailable(_: Request, exc: GridcastError) -> JSONResponse:

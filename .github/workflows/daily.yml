@@ -52,7 +52,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/gridcast-env
       - name: Migrate
-        run: uv run gridcast db upgrade
+        run: uv run gridcast db upgrade --wait 600
       - name: Ingest Elia
         run: uv run gridcast ingest
       - name: Archive weather forecast

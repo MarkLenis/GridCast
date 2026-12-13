@@ -42,6 +42,24 @@ jobs:
           uv run gridcast openapi --out openapi.json
           npm run types
           git diff --exit-code -- openapi.json src/lib/api.d.ts
+      # Semver for the API: a changed contract needs a new version (pyproject.toml and
+      # src/gridcast/__init__.py); main tags each new version as a release (release.yml).
+      - name: API change bumps the version
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          git fetch --quiet --depth=1 origin "$BASE"
+          git show FETCH_HEAD:web/openapi.json > "$RUNNER_TEMP/base.json"
+          old=$(jq -r .info.version "$RUNNER_TEMP/base.json")
+          new=$(jq -r .info.version openapi.json)
+          if ! cmp -s <(jq -S 'del(.info)' "$RUNNER_TEMP/base.json") <(jq -S 'del(.info)' openapi.json); then
+            if [ "$old" = "$new" ]; then
+              echo "::error::The API changed but its version is still $new; bump it in pyproject.toml and src/gridcast/__init__.py"
+              exit 1
+            fi
+            echo "API $old -> $new"
+          fi
       # The moment the browser tests freeze the clock at (e2e/site.spec.ts).
       - name: Sample snapshot
         run: uv run python scripts/sample_snapshot.py --out public/data --now 2026-12-08T07:30:00+00:00 > /dev/null

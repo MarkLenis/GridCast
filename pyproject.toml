@@ -1,6 +1,6 @@
 [project]
 name = "gridcast"
-version = "0.1.0"
+version = "1.0.0"
 description = "Day-ahead load forecast for the Belgian grid"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"

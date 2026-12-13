@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "GridCast",
-    "version": "0.1.0"
+    "version": "1.0.0"
   },
   "paths": {
     "/healthz": {
@@ -1463,7 +1463,13 @@
         "properties": {
           "version": {
             "type": "string",
-            "title": "Version"
+            "title": "Version",
+            "description": "served model version (Azure ML registry)"
+          },
+          "api_version": {
+            "type": "string",
+            "title": "Api Version",
+            "description": "API release (semver); also the X-API-Version header"
           },
           "ready": {
             "type": "boolean",
@@ -1478,6 +1484,7 @@
         "type": "object",
         "required": [
           "version",
+          "api_version",
           "ready",
           "metadata"
         ],

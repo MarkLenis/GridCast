@@ -90,12 +90,15 @@ runs on burst credits; the API idles near zero and only model loading at startup
 
 ## The deploy workflow
 
-After a green `ci` on `main` (once the repository variable `DEPLOY_ENABLED=true`) and on demand:
+After a green `ci` on `main` (once the repository variable `DEPLOY_ENABLED=true`), after
+`train` registered a model (called with that version; a `new_version` model waits for its
+shadow period instead) and on demand:
 
 1. **Model**: the version given as input, else the newest `stage=champion` in the Azure ML
    registry, else the newest version (the same rule as the gate's reference model).
    It is downloaded into `models/serving/` and baked into the image as `gridcast:<version>`.
-2. **Image**: `<registry>/gridcast:<commit>-m<version>`, pushed to ACR; an existing tag is reused.
+2. **Image**: `<registry>/gridcast:<api>-<commit>-m<version>` (API semver from `pyproject.toml`),
+   pushed to ACR; an existing tag is reused.
 3. **Cluster stopped or absent**: the run ends here with a warning, the rollout is pending.
    After `az aks start`, run `deploy` again (the image is reused).
 4. **Rollout**: migrations (`gridcast db upgrade`), Argo Rollouts controller install or
@@ -112,7 +115,7 @@ Settings, on top of those of `train`:
 
 | Kind | Name | Purpose |
 |---|---|---|
-| variable | `DEPLOY_ENABLED` | `true` to deploy after every green `ci` on `main` |
+| variable | `DEPLOY_ENABLED` | `true` to deploy after every green `ci` on `main` and every scheduled `train` that registered a model |
 | variable | `AKS_CLUSTER` | default `aks-gridcast` |
 | secret | `GRIDCAST_API_KEY` | optional; without it `/v1/*` is open |
 

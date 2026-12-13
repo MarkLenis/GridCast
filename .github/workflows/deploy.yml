@@ -1,7 +1,8 @@
 name: deploy
 
 # Image with the served model baked in -> ACR -> AKS through the Argo Rollouts canary
-# (k8s/README.md). Runs after a green ci on main once DEPLOY_ENABLED=true, and on demand.
+# (k8s/README.md). Runs after a green ci on main once DEPLOY_ENABLED=true, after `train`
+# registered a model (workflow_call with that version), and on demand.
 # A stopped cluster leaves the rollout pending: the image is pushed, nothing else changes;
 # run the workflow again after `az aks start`.
 on:
@@ -9,6 +10,12 @@ on:
     workflows: [ci]
     types: [completed]
     branches: [main]
+  workflow_call:
+    inputs:
+      model:
+        description: Model version in the Azure ML registry
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       model:
@@ -19,10 +26,6 @@ on:
 permissions:
   contents: read
   id-token: write
-
-concurrency:
-  group: deploy
-  cancel-in-progress: false
 
 env:
   GRIDCAST_DATABASE_URL: ${{ secrets.GRIDCAST_DATABASE_URL }}
@@ -40,11 +43,16 @@ env:
 
 jobs:
   deploy:
+    # inputs.model is set when train calls this workflow with the model it registered.
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'workflow_dispatch' || inputs.model != '' ||
       (vars.DEPLOY_ENABLED == 'true' && github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
+    # Job level, so it also holds when train calls this workflow.
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
     # Federated credential `environment:azure`, as in train.
     environment: azure
     timeout-minutes: 45
@@ -107,7 +115,8 @@ jobs:
           echo "source=Azure ML registry" >> "$GITHUB_OUTPUT"
           echo "version=$MODEL_NAME:$version" >> "$GITHUB_OUTPUT"
 
-      # One tag per commit and model; an existing tag is not rebuilt.
+      # One tag per API version, commit and model, e.g. 1.0.0-0123456789ab-m3;
+      # an existing tag is not rebuilt.
       - name: Image
         id: image
         env:
@@ -115,15 +124,18 @@ jobs:
         run: |
           test -f models/serving/model.json
           commit=$(git rev-parse HEAD)
-          tag="${commit::12}-m$(echo "${MODEL_VERSION##*:}" | tr -c 'A-Za-z0-9_.\n-' '-')"
+          api=$(uv run gridcast --version | awk '{print $2}')
+          tag="$api-${commit::12}-m$(echo "${MODEL_VERSION##*:}" | tr -c 'A-Za-z0-9_.\n-' '-')"
           image="$REGISTRY/$IMAGE_NAME:$tag"
           echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "api=$api" >> "$GITHUB_OUTPUT"
           if az acr repository show --name "$ACR_NAME" --image "$IMAGE_NAME:$tag" > /dev/null 2>&1; then
             echo "$image exists"
             exit 0
           fi
           docker build --build-arg MODEL_VERSION="$MODEL_VERSION" \
-            --label org.opencontainers.image.revision="$commit" -t "$image" .
+            --label org.opencontainers.image.revision="$commit" \
+            --label org.opencontainers.image.version="$api" -t "$image" .
           docker push "$image"
 
       - name: Cluster
@@ -141,7 +153,7 @@ jobs:
 
       - name: Migrate
         if: steps.cluster.outputs.state == 'Running'
-        run: uv run gridcast db upgrade
+        run: uv run gridcast db upgrade --wait 600
 
       - name: Argo Rollouts
         if: steps.cluster.outputs.state == 'Running'
@@ -189,6 +201,7 @@ jobs:
         if: always()
         env:
           IMAGE: ${{ steps.image.outputs.image }}
+          API: ${{ steps.image.outputs.api }}
           MODEL: ${{ steps.model.outputs.version }}
           SOURCE: ${{ steps.model.outputs.source }}
           STATE: ${{ steps.cluster.outputs.state }}
@@ -200,10 +213,11 @@ jobs:
             echo "| | |"
             echo "|---|---|"
             echo "| Image | \`${IMAGE:-none}\` |"
+            echo "| API | \`${API:-unknown}\` |"
             echo "| Model | \`${MODEL:-none}\` from ${SOURCE:-nowhere} |"
             echo "| Cluster | ${STATE:-unknown} |"
             if [ "$STATE" = Running ]; then
-              echo "| API | ${URL:-no address} |"
+              echo "| Address | ${URL:-no address} |"
             else
               echo "| Rollout | pending: start the cluster and run deploy again |"
             fi

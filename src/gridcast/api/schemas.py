@@ -42,7 +42,8 @@ class ChargingWindowsOut(BaseModel):
 
 
 class ModelOut(BaseModel):
-    version: str
+    version: str = Field(description="served model version (Azure ML registry)")
+    api_version: str = Field(description="API release (semver); also the X-API-Version header")
     ready: bool
     metadata: dict[str, object]
 
