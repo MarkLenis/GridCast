@@ -15,7 +15,8 @@ export default function Footer({ short = false }: { short?: boolean }) {
     return (
       <footer className="footer">
         <div>{line}</div>
-        <div>Data: Elia Open Data and Open-Meteo, both CC BY 4.0.</div>
+        <div>Data: Elia Open Data, Energy-Charts and SMARD.de, CC BY 4.0.</div>
+        <div>Weather: Open-Meteo.</div>
       </footer>
     );
   return (
@@ -26,7 +27,8 @@ export default function Footer({ short = false }: { short?: boolean }) {
         Elia.
       </div>
       <div>
-        Weather: <a href="https://open-meteo.com">Open-Meteo</a>, CC BY 4.0.
+        Prices: <a href="https://energy-charts.info">Energy-Charts</a> and <a href="https://www.smard.de">SMARD.de</a>, CC BY 4.0.
+        Weather: <a href="https://open-meteo.com">Open-Meteo</a>.
       </div>
     </footer>
   );

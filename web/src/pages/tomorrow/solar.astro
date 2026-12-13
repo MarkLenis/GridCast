@@ -1,0 +1,8 @@
+---
+import Base from "../../layouts/Base.astro";
+import Solar from "../../islands/Solar";
+---
+
+<Base title="Solar" current="tomorrow" description="When panels in your Belgian province will produce the most tomorrow, from Elia's solar forecast.">
+  <Solar client:load />
+</Base>

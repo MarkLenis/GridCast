@@ -7,21 +7,32 @@ import Footer from "../islands/Footer";
 interface Props {
   title: string;
   description: string;
-  current?: "forecast" | "charging" | "quality" | "system";
-  tight?: boolean;
+  current?: "tomorrow" | "now" | "forecast" | "data" | "system";
 }
-const { title, description, current, tight = false } = Astro.props;
+const { title, description, current } = Astro.props;
+// Five sections, two levels (design 6j): the second level is the tab row on each page.
 const links = [
+  { key: "tomorrow", href: "/tomorrow", label: "Tomorrow" },
+  { key: "now", href: "/now", label: "Now" },
   { key: "forecast", href: "/forecast", label: "Forecast" },
-  { key: "charging", href: "/charging", label: "Charging" },
-  { key: "quality", href: "/quality", label: "Quality" },
+  { key: "data", href: "/data", label: "Data" },
   { key: "system", href: "/system", label: "System" },
 ];
-// The phone menu also lists each section's tabs.
 const subLinks: Record<string, { href: string; label: string }[]> = {
-  quality: [
-    { href: "/quality", label: "Quality" },
-    { href: "/model", label: "Model" },
+  tomorrow: [
+    { href: "/tomorrow", label: "Signal" },
+    { href: "/tomorrow/solar", label: "Solar" },
+    { href: "/tomorrow/prices", label: "Prices" },
+    { href: "/tomorrow/charging", label: "Charging" },
+  ],
+  now: [
+    { href: "/now", label: "Mix" },
+    { href: "/now/borders", label: "Borders" },
+  ],
+  forecast: [
+    { href: "/forecast", label: "Load forecast" },
+    { href: "/forecast/quality", label: "Quality" },
+    { href: "/forecast/model", label: "Model" },
   ],
   system: [
     { href: "/system", label: "How it runs" },
@@ -31,6 +42,7 @@ const subLinks: Record<string, { href: string; label: string }[]> = {
   ],
 };
 const here = Astro.url.pathname.replace(/\.html$/, "").replace(/\/$/, "") || "/";
+const tabs = current ? subLinks[current] : undefined;
 ---
 
 <!doctype html>
@@ -84,7 +96,14 @@ const here = Astro.url.pathname.replace(/\.html$/, "").replace(/\/$/, "") || "/"
           </div>
         </details>
       </nav>
-      <main class:list={["page", { tight }]}>
+      <main class:list={["page", { tight: !!tabs }]}>
+        {
+          tabs && (
+            <nav class="tabs" aria-label={links.find((l) => l.key === current)?.label}>
+              {tabs.map((t) => <a href={t.href} aria-current={t.href === here ? "page" : undefined}>{t.label}</a>)}
+            </nav>
+          )
+        }
         <slot />
         <Footer client:load />
       </main>

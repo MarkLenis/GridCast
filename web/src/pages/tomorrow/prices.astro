@@ -1,0 +1,8 @@
+---
+import Base from "../../layouts/Base.astro";
+import Prices from "../../islands/Prices";
+---
+
+<Base title="Prices" current="tomorrow" description="Tomorrow's day-ahead electricity price in Belgium, quarter hour by quarter hour, and the cheapest block.">
+  <Prices client:load />
+</Base>
