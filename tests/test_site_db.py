@@ -6,12 +6,14 @@ from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
 from gridcast import cli
+from gridcast.api import cli as api_cli
 from gridcast.api.app import create_app
 from gridcast.api.chain import ForecastService
 from gridcast.api.store import SqlStore
@@ -169,8 +171,19 @@ def test_status_and_runs_from_the_journal(cli_db: Engine, monkeypatch: pytest.Mo
 
 
 def test_site_export_command(
-    cli_db: Engine, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    cli_db: Engine,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    prices: list[httpx.URL] = []
+
+    def nothing_published(request: httpx.Request) -> httpx.Response:
+        prices.append(request.url)
+        return httpx.Response(404, content=b"no content available")
+
+    transport = httpx.MockTransport(nothing_published)
+    monkeypatch.setattr(api_cli, "http_client", lambda _: httpx.Client(transport=transport))
     out = tmp_path / "data"
     assert run_cli("site-export", "--out", str(out)) == 0
     meta = json.loads(capsys.readouterr().out)
@@ -181,6 +194,9 @@ def test_site_export_command(
     assert "/v1/forecasts/tomorrow" in meta["missing"]
     assert "/v1/forecasts/tomorrow" not in index
     assert (out / "history" / "7d.json").is_file()
+    assert [(url.host, url.params["bzn"]) for url in prices] == [("api.energy-charts.info", "BE")]
+    assert "not published yet" in meta["missing"]["/v1/prices/tomorrow"]
+    assert "/v1/prices/today" in meta["missing"]
 
 
 def test_openapi_command(capsys: pytest.CaptureFixture[str]) -> None:

@@ -217,6 +217,18 @@ class DecisionsOut(BaseModel):
     decisions: list[DecisionOut] = Field(description="latest first")
 
 
+class PricesOut(BaseModel):
+    day: date = Field(description="Belgian local day")
+    zone: str = Field(description="bidding zone, e.g. BE")
+    unit: str = Field(description="EUR/MWh")
+    source: str = Field(description="attribution for the data (CC BY 4.0)")
+    fetched_at: datetime = Field(description="when the prices were read from the source")
+    timestamps: list[datetime] = Field(
+        description="UTC start of each step; 15 minutes: 92, 96 or 100 steps a day"
+    )
+    price: list[float | None] = Field(description="day-ahead price per step, EUR/MWh")
+
+
 class Health(BaseModel):
     status: str
     detail: str | None = None

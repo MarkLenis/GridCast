@@ -15,6 +15,11 @@ Every island asks for an API path such as `/v1/history?days=7&resolution=15min`
   `gridcast site-export --out web/public/data` wrote. The daily run exports it; a snapshot older
   than 30 h is shown as stale.
 
+Day-ahead prices (`/v1/prices/today`, `/v1/prices/tomorrow`, Energy-Charts, CC BY 4.0) exist only
+in the snapshot: the live API answers them with 404 and the page reads the snapshot file. Their
+type is `PricesOut` in `src/gridcast/api/schemas.py`; tomorrow is under `missing` until it is
+published, early afternoon Brussels time.
+
 Types come from the API: `uv run gridcast openapi --out web/openapi.json && npm run types`.
 CI fails when they drift.
 
@@ -26,7 +31,7 @@ uv run python scripts/sample_snapshot.py --out public/data   # synthetic data, n
 npm run dev
 ```
 
-`--degraded` leaves out tomorrow's model forecast to show the Elia fallback.
+`--degraded` leaves out tomorrow's model forecast and prices to show the Elia fallback.
 
 ## Test
 
