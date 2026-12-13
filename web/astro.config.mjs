@@ -8,10 +8,23 @@ export default defineConfig({
   trailingSlash: "never",
   build: { format: "file" },
   integrations: [react()],
-  // Charging, Quality and Model moved under Tomorrow and Forecast (design 6j).
+  // Old addresses from the five-section site, and from before it.
   redirects: {
-    "/charging": "/tomorrow/charging",
-    "/quality": "/forecast/quality",
-    "/model": "/forecast/model",
+    "/tomorrow": "/",
+    "/tomorrow/charging": "/",
+    "/tomorrow/solar": "/",
+    "/tomorrow/prices": "/",
+    "/charging": "/",
+    "/now": "/",
+    "/now/borders": "/",
+    "/forecast": "/",
+    "/forecast/quality": "/quality",
+    "/forecast/model": "/quality/model",
+    "/model": "/quality/model",
+    "/data": "/developers/downloads",
+    "/system": "/pipeline",
+    "/system/architecture": "/pipeline/architecture",
+    "/system/api": "/developers",
+    "/system/about": "/",
   },
 });

@@ -1,0 +1,8 @@
+---
+import Base from "../layouts/Base.astro";
+import Quality from "../islands/Quality";
+---
+
+<Base title="Quality" current="quality" description="How close GridCast's forecasts came to measured load, against Elia's forecast and a naive baseline.">
+  <Quality client:load />
+</Base>

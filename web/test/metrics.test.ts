@@ -36,7 +36,7 @@ describe("quality", () => {
   });
 
   it("says in the headline when the number is backtest only", () => {
-    expect(headline(q, "28 d")).toBe("Mean error 250 MW over the last 28 days.");
+    expect(headline(q, "30 d")).toBe("Mean error 250 MW over the last 30 days.");
     expect(headline(quality([days[0]]), "All")).toBe("Backtest error 200 MW over 1 day.");
     expect(headline(quality([]), "7 d")).toBe("No scored days in this period yet.");
     expect(periodNote(q, "2026-12-02")).toBe("Includes 1 backtest day from before 2 Dec, when the daily cycle started.");
