@@ -1,0 +1,36 @@
+name: release
+
+# Tags every new API version (pyproject.toml) as a GitHub release vX.Y.Z once ci is green
+# on main. Deploy images carry the same version: <api>-<commit>-m<model>.
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  tag:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml | head -n 1)
+          tag="v$version"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "$tag exists"
+            exit 0
+          fi
+          gh release create "$tag" --target "$(git rev-parse HEAD)" --title "API $tag" --generate-notes
+          echo "Released $tag" >> "$GITHUB_STEP_SUMMARY"

@@ -82,6 +82,8 @@ Deep dives: [`docs/model-v1.md`](docs/model-v1.md) · [`docs/model-v2.md`](docs/
 
 `gridcast serve` runs FastAPI on `:8000` (`X-API-Key` required on `/v1/*` when `GRIDCAST_API_KEY` is set; OpenAPI schema via `gridcast openapi`).
 
+**Versioning:** the API follows semver (`version` in `pyproject.toml`, currently `1.0.0`): every response carries `X-API-Version`, `/v1/model` returns `api_version` next to the model `version`, a pull request that changes the OpenAPI contract without a version bump fails `web.yml`, and `release.yml` tags each new version as a GitHub release `vX.Y.Z`. Deploy images are tagged `<api>-<commit>-m<model>`, e.g. `1.0.0-0123456789ab-m3`. Breaking changes go under a new path prefix (`/v2`).
+
 | Endpoint | Returns |
 | --- | --- |
 | `GET /v1/forecasts/{day}` | `P10/P50/P90` intervals for `YYYY-MM-DD`, `today`, or `tomorrow` (`source`, `model_version`, `method`, `issued_at`, `degraded`) |
@@ -91,7 +93,7 @@ Deep dives: [`docs/model-v1.md`](docs/model-v1.md) · [`docs/model-v2.md`](docs/
 | `GET /v1/metrics/summary?days=28` | MAE, RMSE, coverage, pinball, skill vs. naive, and MAE by day type |
 | `GET /v1/metrics/daily?days=28` | Per-day scores across measured days and forecast series |
 | `GET /v1/history?days=7&resolution=15min` | Measured load and all forecast series (`15min`, `hour`, or `day` peaks), live vs. backtest |
-| `GET /v1/model` | Serving model version, training metadata, and readiness status |
+| `GET /v1/model` | Serving model version, API version, training metadata, and readiness status |
 | `GET /v1/status` | Load freshness, tomorrow's forecast, latest workflow runs, unattended days |
 | `GET /v1/runs?days=30` | Execution logs from `pipeline_runs` (`daily`, `train`, `watchdog`) |
 | `GET /v1/decisions` | Chronological gate verdicts, promotions, and rollbacks |
@@ -109,11 +111,12 @@ AKS runs the API as an Argo Rollouts `Rollout` with two replicas behind a LoadBa
 | --- | --- | --- |
 | [`ci.yml`](.github/workflows/ci.yml) | PRs & `main` | `ruff`, `mypy --strict`, `pytest --cov` (≥85% w/ PostgreSQL 16), image smoke tests, Bicep lint/build, kubeconform + kind canary end-to-end |
 | [`web.yml`](.github/workflows/web.yml) | `web/` & `api/` | OpenAPI → TypeScript sync check, Vitest, Astro build, Playwright desktop & `375 px` tests |
-| [`daily.yml`](.github/workflows/daily.yml) | `06:15`/`10:30` UTC; `22:55`/`23:10` Brussels | Alembic migrate, idempotent `ods001`/`ods002` ingest + Blob archival + Pandera validation, weather, naive, evaluate, triggers `site.yml` |
+| [`daily.yml`](.github/workflows/daily.yml) | `06:15`/`10:30` UTC; `22:55`/`23:10` Brussels | Alembic migrate (waits up to 10 min for PostgreSQL), idempotent `ods001`/`ods002` ingest + Blob archival + Pandera validation, weather, naive, evaluate, triggers `site.yml` |
 | [`watchdog.yml`](.github/workflows/watchdog.yml) | `12:00` UTC daily | Verifies fresh load, tomorrow's forecast/weather, and daily completion; opens/updates `watchdog` issue on failure |
-| [`train.yml`](.github/workflows/train.yml) | Monday `11:00` UTC & manual | Weather history, `gridcast-history` data asset, `gridcast-train` env/image, AML `backtest -> gate -> train`, registers `stage=challenger` on pass |
+| [`train.yml`](.github/workflows/train.yml) | Monday `11:00` UTC & manual | Weather history, `gridcast-history` data asset, `gridcast-train` env/image, AML `backtest -> gate -> train`, registers `stage=challenger` on pass, then calls `deploy.yml` with that model (unless the gate asks for a shadow period) |
 | [`site.yml`](.github/workflows/site.yml) | After `daily` & `web/` pushes | Exports snapshot via `gridcast site-export`, builds `web/`, uploads it to the storage static website |
-| [`deploy.yml`](.github/workflows/deploy.yml) | After green `ci` on `main` & manual | Champion model (else the newest image's) baked into the image, push to ACR, migrate, canary rollout on AKS, external check; only pushes the image while AKS is stopped |
+| [`deploy.yml`](.github/workflows/deploy.yml) | After green `ci` on `main`, after `train` registers a model & manual | Given model, else champion (else the newest image's) baked into the image `<api>-<commit>-m<model>`, push to ACR, migrate, canary rollout on AKS, external check; only pushes the image while AKS is stopped |
+| [`release.yml`](.github/workflows/release.yml) | After green `ci` on `main` | Tags a new API version as GitHub release `vX.Y.Z` |
 
 **Public site (`web/`):** Astro + React + ECharts dashboard served from the storage account's static website (`/` Home, `/forecast`, `/charging`, `/quality`, `/model`, `/system`), showing the daily `site-export` snapshot; the `/api` proxy in `web/api/` needs Static Web Apps, which this subscription's regions do not offer ([`web/README.md`](web/README.md)).
 

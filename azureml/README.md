@@ -51,7 +51,9 @@ Monday 11:00 UTC and on demand. Steps: weather history (Open-Meteo, past years c
 runs; if it fails the snapshot has no weather and only weatherless sets can train) ->
 snapshot (database or Elia export) -> data asset ->
 training image and environment (once per commit) -> reference model -> job spec ->
-pipeline run -> gate summary on the job page -> registration if the gate passed.
+pipeline run -> gate summary on the job page -> registration if the gate passed ->
+`deploy` with the registered version (scheduled runs with `DEPLOY_ENABLED=true`, manual runs
+with `deploy` checked), unless the gate requires a shadow period (`new_version`).
 
 Needs, on top of the `daily` settings: GitHub environment `azure` (OIDC from any branch),
 repository variable `TRAIN_ENABLED=true` for the schedule, and optionally `AZURE_ML_WORKSPACE`

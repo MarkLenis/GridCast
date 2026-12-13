@@ -523,8 +523,16 @@ export interface components {
         };
         /** ModelOut */
         ModelOut: {
-            /** Version */
+            /**
+             * Version
+             * @description served model version (Azure ML registry)
+             */
             version: string;
+            /**
+             * Api Version
+             * @description API release (semver); also the X-API-Version header
+             */
+            api_version: string;
             /** Ready */
             ready: boolean;
             /** Metadata */

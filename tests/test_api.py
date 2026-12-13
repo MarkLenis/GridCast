@@ -1,8 +1,12 @@
 """API and fallback chain on an in-memory store: every step of the chain, every endpoint."""
 
+import re
+import tomllib
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, date, datetime, time, timedelta
+from importlib import metadata
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -11,6 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
+from gridcast import __version__
 from gridcast.api.app import create_app, model_problem
 from gridcast.api.chain import ForecastService, ForecastUnavailableError, Method
 from gridcast.api.serving_model import ServingModel, trial_forecast
@@ -286,11 +291,25 @@ def test_charging_window_length(make_service: MakeService, hours: float) -> None
 
 
 def test_model_endpoint(make_service: MakeService, model: ServingModel) -> None:
-    body = client(make_service(model=model)).get("/v1/model").json()
+    response = client(make_service(model=model)).get("/v1/model")
+    body = response.json()
     assert (body["version"], body["ready"]) == ("v1-test", True)
+    assert body["api_version"] == response.headers["X-API-Version"] == __version__
     assert body["metadata"]["trained_through"] == LAST.isoformat()
     assert body["metadata"]["config"]["feature_set"] == "v1"
     assert client(make_service()).get("/v1/model").status_code == 404
+
+
+def test_every_response_names_the_api_version(make_service: MakeService) -> None:
+    api = client(make_service())
+    assert api.get("/healthz").headers["X-API-Version"] == __version__
+    assert api.get("/v1/model").headers["X-API-Version"] == __version__
+
+
+def test_api_version_is_the_package_version() -> None:
+    project = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())
+    assert __version__ == project["project"]["version"] == metadata.version("gridcast")
+    assert re.fullmatch(r"\d+\.\d+\.\d+", __version__)
 
 
 def test_error_summary(make_service: MakeService, load: pd.DataFrame) -> None:

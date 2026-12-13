@@ -1,5 +1,6 @@
 """PostgreSQL integration: migrations and idempotent writes."""
 
+from collections.abc import Callable
 from datetime import UTC, date, datetime
 
 import pandas as pd
@@ -8,6 +9,7 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.runtime.migration import MigrationContext
 from sqlalchemy import Connection, Engine, inspect
+from sqlalchemy.exc import OperationalError
 
 from gridcast import cli
 from gridcast.data.frames import load_frame
@@ -92,3 +94,53 @@ def test_db_cli(engine: Engine, database_url: str, monkeypatch: pytest.MonkeyPat
     finally:
         get_settings.cache_clear()
     assert "forecasts" in inspect(engine).get_table_names()
+
+
+class _FlakyEngine:
+    """Refuses the first `failures` connections, then connects."""
+
+    def __init__(self, failures: int) -> None:
+        self.failures = failures
+        self.attempts = 0
+        self.disposed = False
+
+    def connect(self) -> "_FlakyEngine":
+        self.attempts += 1
+        if self.attempts <= self.failures:
+            raise OperationalError("connect", {}, Exception("connection timeout expired"))
+        return self
+
+    def __enter__(self) -> "_FlakyEngine":
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        pass
+
+    def dispose(self) -> None:
+        self.disposed = True
+
+
+def _fake_clock(sleeps: list[float]) -> tuple[Callable[[float], None], Callable[[], float]]:
+    return sleeps.append, lambda: sum(sleeps)
+
+
+def test_wait_until_reachable_retries_with_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
+    engine = _FlakyEngine(failures=3)
+    monkeypatch.setattr(db, "create_engine", lambda *_, **__: engine)
+    sleeps: list[float] = []
+    sleep, clock = _fake_clock(sleeps)
+    db.wait_until_reachable("postgresql+psycopg://x", 600, sleep=sleep, clock=clock)
+    assert engine.attempts == 4
+    assert sleeps == [10, 20, 40]
+    assert engine.disposed
+
+
+def test_wait_until_reachable_gives_up_at_the_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    engine = _FlakyEngine(failures=100)
+    monkeypatch.setattr(db, "create_engine", lambda *_, **__: engine)
+    sleeps: list[float] = []
+    sleep, clock = _fake_clock(sleeps)
+    with pytest.raises(OperationalError):
+        db.wait_until_reachable("postgresql+psycopg://x", 100, sleep=sleep, clock=clock)
+    assert sleeps == [10, 20, 40, 30]
+    assert engine.disposed
