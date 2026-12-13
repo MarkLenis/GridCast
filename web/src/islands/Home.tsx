@@ -3,8 +3,8 @@ import { Fresh, HourStrip, Swatch, cellsOf } from "../components/signal";
 import { Arrow, Banner, Empty } from "../components/ui";
 import { type Status, type WindowMetrics, type Windows, paths } from "../lib/data";
 import { windowTrack } from "../lib/metrics";
-import { modeLabel, ready, staleNote, useCompact, useData, useSite } from "../lib/site";
-import { LEVELS, LEVEL_NAME, verdict, verdictNote } from "../lib/signal";
+import { ready, staleNote, useCompact, useData, useSite } from "../lib/site";
+import { LEVELS, LEVEL_NAME } from "../lib/signal";
 import { dayLabel, degradedNote, windowClock } from "../lib/text";
 import { useTomorrow } from "../lib/tomorrow";
 
@@ -33,8 +33,7 @@ export default function Home() {
 
   let headline = <>Tomorrow's forecast is loading.</>;
   if (site && !forecast) headline = <>No forecast for tomorrow yet.</>;
-  if (signal) headline = <>{verdict(signal, stale)}.</>;
-  else if (forecast && best) {
+  if (forecast && best) {
     headline = (
       <>
         {stale ? "In the last forecast" : "Tomorrow"}, charge between <span className="teal">{windowClock(best.start, forecast.target_day)}</span> and{" "}
@@ -47,7 +46,6 @@ export default function Home() {
   if (ready(status) && status.unattended_since)
     facts.push(`${status.days_unattended} ${status.days_unattended === 1 ? "day" : "days"} without manual intervention`);
   if (track.length) facts.push(`charging window hit on ${hits} of the last ${track.length} days`);
-  const mode = site ? modeLabel(site) : null;
 
   return (
     <>
@@ -55,33 +53,7 @@ export default function Home() {
         <h1 className="display" style={{ maxWidth: 900 }} data-testid="headline">
           {headline}
         </h1>
-        <p className="lead" data-testid="verdict-note">
-          {signal ? verdictNote(signal, tomorrow!.thresholds) : "The hours of lowest expected grid load tomorrow, the best time to charge."}
-        </p>
-        {signal && (
-          <a className="blueprint strip-card" href="/tomorrow" style={{ alignSelf: "stretch", marginTop: 8 }} data-testid="home-strip">
-            <i className="corner tl" />
-            <i className="corner tr" />
-            <i className="corner bl" />
-            <i className="corner br" />
-            <span className="strip-head">
-              <span className="strip-legend">
-                {!compact && <span className="muted">{dateLabel} · green: most wind and sun</span>}
-                {LEVELS.map((l) => (
-                  <span key={l}>
-                    <Swatch level={l} />
-                    {signal.counts[l]} {LEVEL_NAME[l]}
-                  </span>
-                ))}
-              </span>
-              <span className="row gap-6 nowrap" style={{ fontWeight: 500 }}>
-                {!compact && "Full signal and best window"}
-                <Arrow />
-              </span>
-            </span>
-            <HourStrip cells={cellsOf(signal)} compact={compact} />
-          </a>
-        )}
+        <p className="lead">The hours of lowest expected grid load tomorrow, the best time to charge.</p>
         {tomorrow?.eliaError && forecast && (
           <Fresh state="missing">Elia's wind and solar forecasts could not be loaded: no signal shown</Fresh>
         )}
@@ -96,6 +68,32 @@ export default function Home() {
           site && <Empty>The forecast for tomorrow is not available yet. It is published every morning by the daily run.</Empty>
         )}
       </div>
+
+      {signal && (
+        <a className="blueprint strip-card" href="/tomorrow" data-testid="home-strip">
+          <i className="corner tl" />
+          <i className="corner tr" />
+          <i className="corner bl" />
+          <i className="corner br" />
+          <span className="strip-head">
+            <span className="strip-legend">
+              <strong>Tomorrow, hour by hour</strong>
+              {LEVELS.map((l) => (
+                <span key={l}>
+                  <Swatch level={l} />
+                  {signal.counts[l]} {LEVEL_NAME[l]}
+                </span>
+              ))}
+            </span>
+            <span className="row gap-6 nowrap" style={{ fontWeight: 500 }}>
+              {!compact && "Full signal and best window"}
+              <Arrow />
+            </span>
+          </span>
+          <HourStrip cells={cellsOf(signal)} compact={compact} />
+          {!compact && <span className="sm muted">Green: wind and sun cover the most of the load. Amber: in between. Red: conventional plants carry the most.</span>}
+        </a>
+      )}
 
       <div className="grid-3">
         {ENTRIES.map((c) => (
@@ -114,13 +112,7 @@ export default function Home() {
       </div>
 
       <a className="status-bar" href="/system" data-testid="status-bar">
-        {mode && (
-          <span className={`mode ${mode.kind}`}>
-            <i />
-            <span>{mode.text}</span>
-          </span>
-        )}
-        {facts.length > 0 && <span>· {facts.join(" · ")}</span>}
+        <span>{facts.join(" · ")}</span>
         <span className="go">How it runs</span>
       </a>
     </>

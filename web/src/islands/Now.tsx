@@ -87,7 +87,7 @@ function mixOption(steps: MixStep[], compact: boolean, end: number) {
     yAxis: {
       type: "value",
       min: 0,
-      axisLabel: { inside: true, verticalAlign: "bottom", color: C.neutral700, fontFamily: FONT_BODY, fontSize: 13, backgroundColor: C.bg, padding: [0, 4, 1, 4], formatter: (v: number) => mw(v) },
+      axisLabel: { showMinLabel: false, inside: true, verticalAlign: "bottom", color: C.neutral700, fontFamily: FONT_BODY, fontSize: 13, backgroundColor: C.bg, padding: [0, 4, 1, 4], formatter: (v: number) => mw(v) },
       splitLine: { lineStyle: { color: C.divider } },
       z: 5,
     },
@@ -175,7 +175,7 @@ export default function Now() {
       unit: "MW",
       chip: d.lastFlow ? <Fresh state={lateness(d.lastFlow, 0.75)} note={behind(d.lastFlow, now)}>Elia · {asOf(d.lastFlow)}</Fresh> : <Fresh state="missing">No recent value</Fresh>,
     },
-    { label: "Wind and solar share", val: total ? String(Math.round((ren / total) * 100)) : "–", unit: "%", chip: mixChip },
+    { label: "Wind and solar share", val: total ? String(Math.round((ren / total) * 100)) : "–", unit: "%" },
     {
       label: "Carbon intensity",
       val: d.ci ? String(Math.round(d.ci.mean)) : "–",
@@ -228,7 +228,6 @@ export default function Now() {
             <h3 style={{ margin: 0, fontSize: 25 }}>Last 48 hours</h3>
             <span className="sm muted">MW</span>
           </div>
-          {mixChip}
         </div>
         <Blueprint className="frame">{option && <EChart option={option} height={compact ? 220 : 260} label="Generation by fuel, last 48 hours" />}</Blueprint>
       </section>
@@ -246,7 +245,7 @@ export default function Now() {
           </Blueprint>
         ))}
       </div>
-      <span className="small muted">Source: Elia Open Data, CC BY 4.0: generation by fuel (ods201), border flows (ods160), load (ods002), CO₂ intensity (ods192).</span>
+      <span className="small muted">Elia datasets: generation by fuel (ods201), border flows (ods160), load (ods002), CO₂ intensity (ods192).</span>
     </>
   );
 }

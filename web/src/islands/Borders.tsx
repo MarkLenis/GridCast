@@ -169,9 +169,8 @@ export default function Borders() {
             );
           })}
         </div>
-        {chip}
       </section>
-      <span className="small muted">Source: Elia Open Data, CC BY 4.0: physical flow by border (ods160 near real time, ods026 validated).</span>
+      <span className="small muted">Elia datasets: physical flow by border (ods160 near real time, ods026 validated).</span>
     </>
   );
 }

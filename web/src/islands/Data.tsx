@@ -2,8 +2,6 @@ import { useEffect, useState } from "react";
 import { Blueprint } from "../components/ui";
 import { type Forecast, type History, get, paths, snapshotUrl } from "../lib/data";
 import { ELIA_PORTAL, addDays, between, exportUrl, localDay } from "../lib/elia";
-import { useSite } from "../lib/site";
-import { stamp } from "../lib/time";
 import { loadTomorrow } from "../lib/tomorrow";
 import type { Prices } from "./Prices";
 
@@ -184,7 +182,6 @@ function sources(origin: string, forecastFile: string | null, historyFile: strin
 }
 
 export default function Data() {
-  const site = useSite();
   const [copied, copy] = useCopy();
   const [files, setFiles] = useState<(string | null)[]>([null, null, null]);
   const [origin, setOrigin] = useState("");
@@ -262,7 +259,7 @@ export default function Data() {
           </tbody>
         </table>
         <span className="small muted">
-          {site?.meta ? `Snapshot exported ${stamp(site.meta.exported_at)}. ` : ""}Elia series link to the <a href={ELIA_PORTAL}>Elia Open Data</a> export of the
+          Elia series link to the <a href={ELIA_PORTAL}>Elia Open Data</a> export of the
           last days; widen the dates in the link for more.
         </span>
       </section>

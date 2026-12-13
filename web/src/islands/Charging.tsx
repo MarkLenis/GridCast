@@ -211,7 +211,7 @@ export default function Charging() {
                 <code>{SNAPSHOT_FILE(hours)}</code>
               </a>
             </span>
-            <span>Times in the response are UTC. This page shows Brussels time ({offset}).</span>
+            <span>Times in the response are UTC.</span>
           </div>
         </Blueprint>
       </div>
