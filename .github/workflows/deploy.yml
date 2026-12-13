@@ -3,8 +3,9 @@ name: deploy
 # Image with the served model baked in -> ACR -> AKS through the Argo Rollouts canary
 # (k8s/README.md). Runs after a green ci on main once DEPLOY_ENABLED=true, after `train`
 # registered a model (workflow_call with that version), and on demand.
-# A stopped cluster leaves the rollout pending: the image is pushed, nothing else changes;
-# run the workflow again after `az aks start`.
+# A stopped cluster: train and manual runs start it for the rollout and stop it again
+# afterwards (input start_cluster); deploys after ci only push the image and leave the
+# rollout pending until the next start.
 on:
   workflow_run:
     workflows: [ci]
@@ -16,12 +17,21 @@ on:
         description: Model version in the Azure ML registry
         type: string
         required: true
+      start_cluster:
+        description: "A stopped cluster: stop-after (start, roll out, stop), keep-running, or no"
+        type: string
+        default: stop-after
   workflow_dispatch:
     inputs:
       model:
         description: Model version in the Azure ML registry (empty = champion, else newest)
         type: string
         default: ""
+      start_cluster:
+        description: A stopped cluster is started for the rollout, then
+        type: choice
+        options: [stop-after, keep-running, "no"]
+        default: stop-after
 
 permissions:
   contents: read
@@ -138,11 +148,34 @@ jobs:
             --label org.opencontainers.image.version="$api" -t "$image" .
           docker push "$image"
 
+      # The OIDC sign-in only yields new tokens for 5 minutes; model download and build take longer.
+      - name: Azure sign-in for the cluster
+        uses: azure/login@v2
+        with:
+          client-id: ${{ env.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+
+      # A stopped cluster costs only its public IPs. Train and manual runs start it, and a
+      # cluster this run started is stopped again at the end unless keep-running was asked.
       - name: Cluster
         id: cluster
+        env:
+          START: ${{ inputs.start_cluster || 'no' }}
         run: |
-          state=$(az aks show --resource-group "$AZURE_RESOURCE_GROUP" --name "$AKS_CLUSTER" \
-            --query powerState.code -o tsv 2> /dev/null || echo absent)
+          power() {
+            az aks show --resource-group "$AZURE_RESOURCE_GROUP" --name "$AKS_CLUSTER" \
+              --query powerState.code -o tsv 2> /dev/null || echo absent
+          }
+          state=$(power)
+          if [ "$state" = Stopped ] && [ "$START" != no ]; then
+            echo "AKS $AKS_CLUSTER is stopped: starting it for this rollout."
+            [ "$START" = keep-running ] || echo "stop=true" >> "$GITHUB_OUTPUT"
+            echo "started=true" >> "$GITHUB_OUTPUT"
+            az aks start --resource-group "$AZURE_RESOURCE_GROUP" --name "$AKS_CLUSTER" \
+              --only-show-errors
+            state=$(power)
+          fi
           echo "state=$state" >> "$GITHUB_OUTPUT"
           if [ "$state" != Running ]; then
             echo "::warning::AKS $AKS_CLUSTER is $state: image pushed, rollout pending."
@@ -197,6 +230,23 @@ jobs:
         if: always() && steps.cluster.outputs.state == 'Running'
         run: kubectl argo rollouts get rollout "$ROLLOUT" -n "$NAMESPACE" || true
 
+      # Also after a failed rollout: a cluster this run started never stays on by accident.
+      - name: Azure sign-in to stop the cluster
+        if: always() && steps.cluster.outputs.stop == 'true'
+        uses: azure/login@v2
+        with:
+          client-id: ${{ env.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Stop the cluster
+        id: stop
+        if: always() && steps.cluster.outputs.stop == 'true'
+        run: |
+          az aks stop --resource-group "$AZURE_RESOURCE_GROUP" --name "$AKS_CLUSTER" \
+            --no-wait --only-show-errors
+          echo "stopped=true" >> "$GITHUB_OUTPUT"
+
       - name: Summary
         if: always()
         env:
@@ -205,6 +255,8 @@ jobs:
           MODEL: ${{ steps.model.outputs.version }}
           SOURCE: ${{ steps.model.outputs.source }}
           STATE: ${{ steps.cluster.outputs.state }}
+          STARTED: ${{ steps.cluster.outputs.started }}
+          STOPPED: ${{ steps.stop.outputs.stopped }}
           URL: ${{ steps.public.outputs.url }}
         run: |
           {
@@ -215,7 +267,10 @@ jobs:
             echo "| Image | \`${IMAGE:-none}\` |"
             echo "| API | \`${API:-unknown}\` |"
             echo "| Model | \`${MODEL:-none}\` from ${SOURCE:-nowhere} |"
-            echo "| Cluster | ${STATE:-unknown} |"
+            cluster="${STATE:-unknown}"
+            [ "$STARTED" = true ] && cluster="$cluster (started for this run)"
+            [ "$STOPPED" = true ] && cluster="$cluster, stopped again"
+            echo "| Cluster | $cluster |"
             if [ "$STATE" = Running ]; then
               echo "| Address | ${URL:-no address} |"
             else

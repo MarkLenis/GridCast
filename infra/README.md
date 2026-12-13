@@ -9,7 +9,7 @@ in Switzerland North. CI only lints and builds it; deploying is a manual step.
 | `postgres` | PostgreSQL Flexible Server B1ms, 32 GB, database `gridcast` | Shared state, reachable while AKS is stopped |
 | `ml` | Azure ML workspace, `cpu-cluster` (0 to 1 node) | Nodes exist only while a job runs |
 | `registry` | Container registry | AKS pulls through its kubelet identity |
-| `aks` | AKS, free control plane, 2 x B2s, no ingress | Only with `GRIDCAST_DEPLOY_AKS=true` |
+| `aks` | AKS, free control plane, 1 x DS2_v2 in Belgium Central, no ingress | Only with `GRIDCAST_DEPLOY_AKS=true`; the subscription allows no B-series AKS size |
 | `github-identity` | Managed identity with GitHub OIDC credentials | Contributor on the group, AcrPush, Blob Data Contributor |
 | `keyvault`, `monitoring` | Key Vault, Log Analytics, App Insights | Required by Azure ML; logs capped at 0.2 GB a day |
 | `budget` | Monthly budget, alerts at 50/75/90 % and forecast 100 % | Only with `GRIDCAST_BUDGET_EMAIL` set |
@@ -22,7 +22,7 @@ Pay-as-you-go prices for Switzerland North (Azure Retail Prices API, December 20
 | --- | --- | --- |
 | PostgreSQL B1ms + 32 GB | about 19 EUR/month | 750 h, 32 GB storage, 32 GB backup, 12 months |
 | Registry Standard (Basic) | 0.61 (0.15) EUR/day | One Standard registry, 100 GB, 12 months |
-| AKS nodes, 2 x B2s | 2.3 EUR/day while running | Control plane only (free tier) |
+| AKS node, 1 x DS2_v2 | about 3.3 EUR/day while running | Control plane only (free tier) |
 | AKS stopped | public IP, about 0.11 EUR/day; the API's LoadBalancer IP about as much again | No |
 | ML compute DS2 v2 | 0.14 EUR/h while a job runs | No |
 | Static website (storage) | cents a month for storage and traffic | No |
@@ -99,7 +99,8 @@ az deployment group create --resource-group rg-gridcast --parameters infra/main.
 az aks get-credentials --resource-group rg-gridcast --name aks-gridcast
 ```
 
-Stop the cluster when it is not needed and start it before a demo:
+`deploy` starts a stopped cluster for each new model from `train` and stops it again
+afterwards, so it normally runs only for those minutes. To keep it on for a demo:
 
 ```bash
 az aks stop  --resource-group rg-gridcast --name aks-gridcast

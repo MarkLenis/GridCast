@@ -39,11 +39,16 @@ param registrySku string = 'Standard'
 @description('Create the AKS cluster; keep false until the serving stage to save credit.')
 param deployAks bool = false
 
-param aksNodeVmSize string = 'Standard_B2s'
+// Azure for Students allows no B-series size for AKS and offers DS2_v2 with quota for
+// AKS only in Belgium Central and Austria East, so the cluster lives outside the group's region.
+@description('AKS region; may differ from the resource group (subscription policy).')
+param aksLocation string = 'belgiumcentral'
+
+param aksNodeVmSize string = 'Standard_DS2_v2'
 
 @minValue(1)
 @maxValue(3)
-param aksNodeCount int = 2
+param aksNodeCount int = 1
 
 param mlComputeVmSize string = 'Standard_DS2_v2'
 
@@ -137,7 +142,7 @@ module ml 'modules/ml.bicep' = {
 module aks 'modules/aks.bicep' = if (deployAks) {
   name: 'aks'
   params: {
-    location: location
+    location: aksLocation
     name: 'aks-${prefix}'
     tags: tags
     nodeVmSize: aksNodeVmSize
