@@ -56,10 +56,6 @@ export function Fresh({ state = "fresh", children, note }: { state?: "fresh" | "
 }
 
 /** Small source line under a block. */
-export function Source({ children }: { children: ReactNode }) {
-  return <div className="source">{children}</div>;
-}
-
 /** Strip cells of a rated day: its levels, or "u" on every hour when wind and solar are missing. */
 export const cellsOf = (s: DaySignal | null): Cell[] =>
   s ? s.hours.map((h) => (h.load == null ? null : s.renewables ? h.level : "u")) : Array(24).fill(null);

@@ -130,7 +130,7 @@ function VersionCards({ serving, compact }: { serving: string | null; compact: b
         </div>
       )}
       <p className="sm muted" style={{ margin: "14px 0 0" }}>
-        MAE on the 52-week backtest, 8 Dec 2025 to 6 Dec 2026.
+        MAE on the year-long backtest below.
       </p>
     </div>
   );

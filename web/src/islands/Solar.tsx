@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
 import { EChart } from "../components/EChart";
-import { Fresh } from "../components/signal";
 import { Blueprint, Empty } from "../components/ui";
 import { PROVINCES, type Region, type Solar as SolarData, addDays, brussels, localDay, solar, solarCapacity } from "../lib/elia";
 import { PROVINCE_MAP, PROVINCE_PATHS } from "../lib/geo";
@@ -58,6 +57,7 @@ function curveOption(curve: Step[], cap: number | null, span: { start: number; e
       max: top,
       interval: top / (compact ? 2 : 4),
       axisLabel: {
+        showMinLabel: false,
         inside: true,
         verticalAlign: "bottom",
         color: C.neutral700,
@@ -192,7 +192,7 @@ export default function Solar() {
             ) : (
               <Empty>Elia has not published a solar forecast for tomorrow yet.</Empty>
             )}
-            <Fresh>Elia day-ahead forecast, published 11:00 the day before</Fresh>
+            <span className="small muted">Elia day-ahead forecast (ods209), published 11:00 the day before.</span>
           </section>
 
           {peak && span && (
@@ -239,7 +239,7 @@ export default function Solar() {
         </>
       )}
       <p className="small muted" style={{ margin: 0 }}>
-        * A forecast for the whole province, not for one roof. Source: Elia Open Data (ods209), CC BY 4.0.
+        * A forecast for the whole province, not for one roof.
       </p>
     </>
   );

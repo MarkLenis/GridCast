@@ -42,7 +42,7 @@ for (const path of PAGES) {
   test(`${path} works from the snapshot alone`, async ({ page }) => {
     const errors = await open(page, path);
     await expect(badge(page)).toHaveText(/^Snapshot \d+ Dec \d\d:\d\d$/);
-    await expect(page.getByTestId("foot-line")).toHaveText("Forecast by GridCast model v2 (LightGBM, trained in Azure ML).");
+    await expect(page.getByTestId("foot-line")).toHaveText("Forecast by GridCast (LightGBM, trained in Azure ML).");
     await expect(page.locator("main .footer")).toContainText("Not affiliated with or endorsed by Elia.");
     await expect(page.getByText("Loading…")).toHaveCount(0);
     // Nothing runs off the side of a phone.
@@ -52,10 +52,13 @@ for (const path of PAGES) {
   });
 }
 
-test("home leads with tomorrow's signal", async ({ page }) => {
+test("home leads with the charging window and shows the signal below", async ({ page }) => {
   await open(page, "/");
-  await expect(page.getByTestId("headline")).toHaveText(/^Tomorrow: (\d+ green hours?|no green hours)\.$/);
+  await expect(page.getByTestId("headline")).toHaveText(/^Tomorrow, charge between \d\d:\d\d and \d\d:\d\d\.$/);
   await expect(page.getByTestId("home-strip")).toHaveAttribute("href", "/tomorrow");
+  await expect(page.getByTestId("home-strip")).toContainText(/\d+ Green/);
+  // The snapshot time is in the nav only.
+  await expect(page.getByTestId("status-bar")).not.toContainText("Snapshot");
   const status = page.getByTestId("status-bar");
   await expect(status).toContainText(/days? without manual intervention · charging window hit on \d+ of the last 14 days/);
   for (const [name, href] of [["At home", "/tomorrow"], ["Curious", "/now"], ["Data", "/data"]])
@@ -66,6 +69,7 @@ test("without Elia home falls back to the charging window", async ({ page }) => 
   const errors = await open(page, "/", NOW, "down");
   await expect(page.getByTestId("headline")).toHaveText(/^Tomorrow, charge between \d\d:\d\d and \d\d:\d\d\.$/);
   await expect(page.getByText(/wind and solar forecasts could not be loaded/)).toBeVisible();
+  await expect(page.getByTestId("home-strip")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
@@ -195,7 +199,7 @@ test("a stale snapshot says so", async ({ page }) => {
   await open(page, "/", new Date("2026-12-11T10:00:00Z"));
   await expect(badge(page)).toHaveText(/^Stale snapshot/);
   await expect(page.getByText(/^This snapshot is 3 days old/)).toBeVisible();
-  await expect(page.getByTestId("headline")).toHaveText(/^Last signal: /);
+  await expect(page.getByTestId("headline")).toHaveText(/^In the last forecast, charge between/);
 });
 
 test("without our model the labels name Elia's forecast", async ({ page }) => {

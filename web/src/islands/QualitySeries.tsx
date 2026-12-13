@@ -47,7 +47,7 @@ function errorOption(days: DayError[], week: boolean) {
       min: 0,
       max,
       interval: max / 2,
-      axisLabel: { inside: true, verticalAlign: "bottom", color: C.neutral700, fontFamily: FONT_BODY, fontSize: 13, backgroundColor: C.bg, padding: [0, 4, 1, 4], formatter: (v: number) => (v === max ? `${mw(v)} MW` : mw(v)) },
+      axisLabel: { showMinLabel: false, inside: true, verticalAlign: "bottom", color: C.neutral700, fontFamily: FONT_BODY, fontSize: 13, backgroundColor: C.bg, padding: [0, 4, 1, 4], formatter: (v: number) => (v === max ? `${mw(v)} MW` : mw(v)) },
       splitLine: { lineStyle: { color: C.divider } },
       z: 5,
     },
@@ -135,7 +135,7 @@ function Renewables({ series }: { series: "Wind" | "Solar" }) {
         <Blueprint className="frame">{option && <EChart option={option} height={compact ? 200 : 220} label={`Daily error of Elia's ${name} forecasts`} />}</Blueprint>
         <Fresh>Data through {shortDate(`${days[days.length - 1].day}T12:00:00Z`)}</Fresh>
       </section>
-      <span className="small muted">Source: Elia Open Data, CC BY 4.0 ({series === "Wind" ? "ods031" : "ods209"}).</span>
+      <span className="small muted">Elia dataset {series === "Wind" ? "ods031" : "ods209"}.</span>
     </>
   );
 }

@@ -37,7 +37,9 @@ function hourOption(s: DaySignal, compact: boolean) {
   }
   series.push({ name: "Load forecast", type: "line", data: s.hours.map((h) => h.load), symbol: "none", lineStyle: { color: C.accent700, width: 2 }, z: 4 });
   const max = Math.max(...s.hours.map((h) => h.load ?? 0), 1);
-  const top = Math.ceil(max / 4_000) * 4_000;
+  const steps = compact ? 2 : 3;
+  const step = [1_000, 2_000, 2_500, 4_000, 5_000, 10_000].find((v) => v * steps >= max) ?? 10_000;
+  const top = Math.ceil(max / step) * step;
   return {
     animation: false,
     grid: { left: 0, right: 0, top: 30, bottom: 24 },
@@ -46,8 +48,8 @@ function hourOption(s: DaySignal, compact: boolean) {
       type: "value",
       min: 0,
       max: top,
-      interval: top / (compact ? 2 : 3),
-      axisLabel: { inside: true, verticalAlign: "bottom", color: C.neutral700, fontFamily: FONT_BODY, fontSize: 13, backgroundColor: C.bg, padding: [0, 4, 1, 4], formatter: (v: number) => (v === top ? `${mw(v)} MW` : mw(v)) },
+      interval: step,
+      axisLabel: { showMinLabel: false, inside: true, verticalAlign: "bottom", color: C.neutral700, fontFamily: FONT_BODY, fontSize: 13, backgroundColor: C.bg, padding: [0, 4, 1, 4], formatter: (v: number) => (v === top ? `${mw(v)} MW` : mw(v)) },
       splitLine: { lineStyle: { color: C.divider } },
       z: 5,
     },
@@ -68,33 +70,16 @@ function hourOption(s: DaySignal, compact: boolean) {
   };
 }
 
-function Verdict({ d, compact }: { d: TomorrowData; compact: boolean }) {
+function Verdict({ d }: { d: TomorrowData }) {
   const s = d.signal;
   const stale = d.site.stale && !d.site.degraded;
   return (
-    <Blueprint className="verdict">
-      <div className="stack gap-12 grow">
-        <span className="kicker">Verdict{d.day ? ` · ${dayLabel(d.day)}` : ""}</span>
-        <h1 className="display md" data-testid="verdict">
-          {verdict(s, stale)}
-        </h1>
-        <p className="lead">{verdictNote(s, d.thresholds)}</p>
-      </div>
-      {!compact || s?.renewables ? (
-        <div className="verdict-legend">
-          {LEVELS.map((l) => (
-            <div key={l} className="row gap-12">
-              <Swatch level={l} />
-              <div className="grow">
-                <div>{LEVEL_NAME[l]}</div>
-                <div className="small muted">{LEVEL_WHAT[l]}</div>
-              </div>
-              <span className="h-num">{s?.renewables ? s.counts[l] : "–"}</span>
-            </div>
-          ))}
-        </div>
-      ) : null}
-    </Blueprint>
+    <div className="stack gap-12">
+      <h1 className="display md" data-testid="verdict">
+        {verdict(s, stale)}
+      </h1>
+      <p className="lead">{verdictNote(s, d.thresholds)}</p>
+    </div>
   );
 }
 
@@ -190,7 +175,7 @@ export default function Tomorrow() {
     <>
       {stale && <Banner>{staleNote(site)}</Banner>}
       {f?.degraded && <Banner filled>{degradedNote(f)}</Banner>}
-      <Verdict d={d} compact={compact} />
+      <Verdict d={d} />
 
       {s && option && (
         <section className="stack gap-12">
@@ -199,9 +184,9 @@ export default function Tomorrow() {
               <h3 className="chart-title" style={{ fontSize: 25 }}>
                 Hour by hour
               </h3>
-              <span className="sm muted">Brussels time</span>
+              <span className="sm muted">{d.day ? `${dayLabel(d.day)}, ` : ""}Brussels time</span>
             </div>
-            <Fresh state={d.eliaError ? "missing" : "fresh"}>{f?.issued_at ? `Issued ${stamp(f.issued_at)}` : "Not issued"}</Fresh>
+            {d.eliaError && <Fresh state="missing">Elia's wind and solar forecasts could not be loaded</Fresh>}
           </div>
           <div className="legend">
             <span>
@@ -235,7 +220,18 @@ export default function Tomorrow() {
             </div>
             <EChart option={option} height={compact ? 220 : 260} label="Load, wind and solar forecasts by hour" />
           </Blueprint>
-          {!s.renewables && <span className="small muted">Elia's wind and solar forecasts could not be loaded: only the load forecast is shown.</span>}
+          {s.renewables ? (
+            <div className="strip-legend small">
+              {LEVELS.map((l) => (
+                <span key={l}>
+                  <Swatch level={l} />
+                  {LEVEL_NAME[l]}: {LEVEL_WHAT[l]}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <span className="small muted">Elia's wind and solar forecasts could not be loaded: only the load forecast is shown.</span>
+          )}
         </section>
       )}
 
@@ -270,9 +266,7 @@ export default function Tomorrow() {
       <details className="provenance">
         <summary>
           <h4 style={{ display: "inline", margin: 0, fontSize: 20 }}>Provenance</h4>{" "}
-          <span className="sm muted">
-            {f?.issued_at ? `Issued ${stamp(f.issued_at)}` : "Not issued yet"} · {loadSource}
-          </span>
+          <span className="sm muted">where each number comes from</span>
         </summary>
         <dl className="facts">
           <dt>Load forecast</dt>
@@ -287,8 +281,6 @@ export default function Tomorrow() {
           </dd>
           <dt>Green hours now</dt>
           <dd>{s?.renewables ? runs(s, "g") || "none" : "–"}</dd>
-          <dt>Served as</dt>
-          <dd>{site.mode === "live" ? "Live" : "Snapshot"}</dd>
         </dl>
       </details>
 

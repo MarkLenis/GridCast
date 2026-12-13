@@ -1,13 +1,13 @@
 import { useMemo, useState } from "react";
 import { EChart } from "../components/EChart";
-import { Fresh, HourStrip, cellsOf } from "../components/signal";
+import { HourStrip, cellsOf } from "../components/signal";
 import { Blueprint, Empty, Seg } from "../components/ui";
 import { get } from "../lib/data";
 import { HOURS, type Hours } from "../lib/signal";
 import { useCompact } from "../lib/site";
 import { dayLabel } from "../lib/text";
 import { C, FONT_BODY } from "../lib/theme";
-import { clock, stamp } from "../lib/time";
+import { clock } from "../lib/time";
 import { useAsync, useTomorrow } from "../lib/tomorrow";
 
 /** Day-ahead prices for zone BE as the daily snapshot holds them (Energy-Charts). */
@@ -58,7 +58,7 @@ function priceOption(p: Prices, block: { start: number; steps: number } | null, 
       min: bottom,
       max: top,
       interval: 50,
-      axisLabel: { inside: true, verticalAlign: "bottom", color: C.neutral700, fontFamily: FONT_BODY, fontSize: 13, backgroundColor: C.bg, padding: [0, 4, 1, 4], formatter: (v: number) => (v === top ? `${v} €/MWh` : String(v)) },
+      axisLabel: { showMinLabel: bottom < 0, inside: true, verticalAlign: "bottom", color: C.neutral700, fontFamily: FONT_BODY, fontSize: 13, backgroundColor: C.bg, padding: [0, 4, 1, 4], formatter: (v: number) => (v === top ? `${v} €/MWh` : String(v)) },
       splitLine: { lineStyle: { color: C.divider } },
       z: 5,
     },
@@ -175,7 +175,6 @@ export default function PricesPage() {
               )}
               {option && <EChart option={option} height={compact ? 220 : 240} label={`Day-ahead price, ${dayLabel(p.day)}`} />}
             </Blueprint>
-            <Fresh>Fetched {stamp(p.fetched_at)}</Fresh>
             {neg.length > 0 && (
               <span className="sm">
                 Below zero from {clock(p.timestamps[neg[0]])} to {end(neg[neg.length - 1] + 1)}: producers pay to deliver.
@@ -240,7 +239,6 @@ export default function PricesPage() {
           </div>
         </>
       )}
-      <span className="sm muted">Prices: Energy-Charts, Bundesnetzagentur | SMARD.de, CC BY 4.0</span>
     </>
   );
 }

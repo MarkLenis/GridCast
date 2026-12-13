@@ -1,6 +1,6 @@
 // Wording shared by several pages, derived from API answers.
 import type { Decision, Forecast } from "./data";
-import { clock, dayDate, longDate, shortDate, versionLabel } from "./time";
+import { clock, dayDate, longDate, shortDate, stamp, versionLabel } from "./time";
 
 /** "18:15", or "24:00" when a window ends at the next midnight. */
 export function windowClock(iso: string, targetDay: string): string {
@@ -18,12 +18,10 @@ export function chartTitle(f: Forecast): string {
   return `GridCast model ${versionLabel(f.model_version)} forecast`;
 }
 
-/** Where the numbers come from: source, version, issue day, and the interval count on clock-change days. */
+/** When the forecast was issued, and the interval count on clock-change days. The title names the model. */
 export function passport(f: Forecast): string {
-  const what = f.source === "model" ? `Source model · version ${versionLabel(f.model_version)}` : `Source ${f.source} · ${f.model_version.replace(/_/g, "-")}`;
-  const issued = f.issued_at ? ` · issued ${shortDate(f.issued_at)}` : "";
   const n = f.intervals.length;
-  return what + issued + (n !== 96 ? ` · ${n} intervals` : "") + (f.degraded ? " · degraded" : "");
+  return [f.issued_at ? `Issued ${stamp(f.issued_at)}` : "", n !== 96 ? `${n} intervals` : ""].filter(Boolean).join(" · ");
 }
 
 export function degradedNote(f: Forecast): string {

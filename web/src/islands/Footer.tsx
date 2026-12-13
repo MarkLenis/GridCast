@@ -1,5 +1,4 @@
 import { useSite } from "../lib/site";
-import { versionLabel } from "../lib/time";
 
 /** Attribution: which forecast is shown, and where the data comes from. */
 export default function Footer({ short = false }: { short?: boolean }) {
@@ -8,8 +7,6 @@ export default function Footer({ short = false }: { short?: boolean }) {
   if (site?.degraded) {
     const source = site.forecast?.source === "naive" ? "a naive baseline" : "Elia day-ahead";
     line = `Forecast: ${source} (our model unavailable).`;
-  } else if (site?.version) {
-    line = `Forecast by GridCast model ${versionLabel(site.version)} (LightGBM, trained in Azure ML).`;
   }
   if (short)
     return (

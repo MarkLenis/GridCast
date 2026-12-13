@@ -500,3 +500,4 @@ dl.facts dd { margin: 0; }
   .data-table td:nth-child(4) { display: none; }
   .data-table td:last-child { flex: 0 0 100%; text-align: left; margin-top: 6px; }
 }
+.strip-card > .sm { display: block; margin: 4px 0 8px; }
