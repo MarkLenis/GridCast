@@ -82,6 +82,12 @@ def _gate(args: argparse.Namespace, engine: Engine) -> None:
 
 
 def _decision(args: argparse.Namespace, engine: Engine) -> None:
+    if args.if_changed:
+        with engine.connect() as conn:
+            latest = repository.latest_decision(conn, args.kind)
+        if latest is not None and latest["model_version"] == args.model_version:
+            print(json.dumps({"kind": args.kind, "skipped": f"already {args.model_version}"}))
+            return
     values = {
         "kind": args.kind,
         "model_version": args.model_version,
@@ -113,6 +119,11 @@ def register(commands: "argparse._SubParsersAction[argparse.ArgumentParser]") ->
     decision.add_argument("--model-version")
     decision.add_argument("--features")
     decision.add_argument("--summary", required=True, help="one line with the numbers")
+    decision.add_argument(
+        "--if-changed",
+        action="store_true",
+        help="skip when the newest decision of this kind has the same model version",
+    )
     decision.set_defaults(handler=lambda a: _with_engine(a, _decision))
 
     run = actions.add_parser("run", help="record a workflow outcome")
