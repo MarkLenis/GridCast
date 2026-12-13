@@ -294,3 +294,11 @@ jobs:
       # The cluster only runs while a new model is rolled out and checked.
       start_cluster: stop-after
     secrets: inherit
+
+  # The site's decisions, model and canary sections read what train and deploy just wrote;
+  # without this they would wait for the next full daily cycle.
+  site:
+    needs: [train, deploy]
+    if: ${{ always() && needs.train.result == 'success' && vars.SITE_ENABLED == 'true' }}
+    uses: ./.github/workflows/site.yml
+    secrets: inherit
