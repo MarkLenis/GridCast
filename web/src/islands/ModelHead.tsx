@@ -91,8 +91,9 @@ function Timeline({ daily, decisions }: { daily: DailyMetrics; decisions: Decisi
   );
 }
 
+/** The feature sets and their backtest error; `serving` is the feature set of the model that serves. */
 function VersionCards({ serving, compact }: { serving: string | null; compact: boolean }) {
-  const stage = (v: string) => (serving && versionLabel(serving) === v ? "champion" : "passed the gate");
+  const stage = (v: string) => (serving === v ? "serving" : "passed the gate");
   const meter = (v: (typeof VERSIONS)[number]) => (
     <div className="meter">
       <i style={{ width: `${((v.mae / WORST) * 100).toFixed(1)}%`, background: v.color }} />
@@ -100,6 +101,7 @@ function VersionCards({ serving, compact }: { serving: string | null; compact: b
   );
   return (
     <div>
+      <h3 style={{ margin: "0 0 12px" }}>Feature sets</h3>
       {compact ? (
         <div data-testid="versions">
           {VERSIONS.map((v) => (
@@ -148,7 +150,7 @@ export default function ModelHead() {
   const version = site?.version ?? served;
   const config = ready(model) ? (model.metadata.config as { feature_set?: string; num_boost_round?: number } | undefined) : undefined;
   const lastGate = ready(decisions) ? decisions.decisions.find((d) => d.kind === "gate_passed" || d.kind === "promoted") : undefined;
-  const features = config?.feature_set ?? lastGate?.features ?? "v2";
+  const features = config?.feature_set ?? lastGate?.features ?? null;
   const degraded = !!site?.degraded;
   const rounds = config?.num_boost_round ?? 400;
   const stage = !version ? "none registered yet" : degraded ? "champion, not serving" : "champion";
@@ -156,8 +158,8 @@ export default function ModelHead() {
   let head = "Loading…";
   if (site) {
     if (!version) head = "No model is serving yet. Elia's day-ahead forecast is served instead.";
-    else if (degraded) head = `Model ${versionLabel(version)} is unavailable. Elia's day-ahead forecast is served instead.`;
-    else head = `Model ${versionLabel(version)} is serving.`;
+    else if (degraded) head = `${versionLabel(version)} is unavailable. Elia's day-ahead forecast is served instead.`;
+    else head = `${versionLabel(version)} is serving${features ? `, on feature set ${features}` : ""}.`;
   }
   return (
     <>
@@ -167,13 +169,13 @@ export default function ModelHead() {
         </h1>
         <p className="lead" style={{ maxWidth: 760 }} data-testid="model-lead">
           LightGBM with one booster per quantile, {rounds} rounds each, trained on the last 10 years of target days
-          {compact ? "" : ". P10 and P90 are moved out on the last 28 training days until the interval covers 80% of them"}. Feature set {features}. Stage:{" "}
+          {compact ? "" : ". P10 and P90 are moved out on the last 28 training days until the interval covers 80% of them"}. {versionLabel(version)} is the version in the Azure ML registry; the feature set says which inputs it uses. Stage:{" "}
           {stage}.
         </p>
       </div>
-      <VersionCards serving={degraded ? null : (version ?? null)} compact={compact} />
+      <VersionCards serving={degraded || !version ? null : features} compact={compact} />
       <div>
-        <h3 style={{ margin: "0 0 12px" }}>Which version served, and when</h3>
+        <h3 style={{ margin: "0 0 12px" }}>Which registry version served, and when</h3>
         {ready(daily) ? <Timeline daily={daily} decisions={ready(decisions) ? decisions : null} /> : <Empty>{daily instanceof Error ? "Not available right now." : "Loading…"}</Empty>}
       </div>
     </>

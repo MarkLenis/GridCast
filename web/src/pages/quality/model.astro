@@ -63,12 +63,11 @@ const inSet = (since: string, set: string) => sets.indexOf(set) >= sets.indexOf(
     </div>
     <div>
       <h3 style="margin:0 0 10px">Promotion gate</h3>
-      <ol class="gate">
-        <li>Every day complete under the contract, P10 ≤ P50 ≤ P90, values 3,000–20,000 MW.</li>
-        <li>Skill score against naive above zero.</li>
-        <li>P10–P90 coverage between 0.70 and 0.90.</li>
-        <li>MAE on the same days at most 1% above the champion's, on at least 28 common days.</li>
-      </ol>
+      <p style="margin:0;font-size:16px">
+        A candidate serves only if its year-long backtest is complete and ordered, beats the naive baseline, covers 70–90% of readings with
+        P10–P90 and is no worse than the champion on the same days: by at most 5% for a retrain on the same features, 1% for a new feature
+        set, which then also runs in the shadow first. Every verdict is in <a href="/pipeline/releases">Pipeline → Releases</a>.
+      </p>
     </div>
   </div>
 
