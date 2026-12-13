@@ -41,7 +41,10 @@ test("home names tomorrow's charging window and follows the session length", asy
   const three = await headline.textContent();
   await page.getByRole("button", { name: "6 h", exact: true }).click();
   await expect(headline).not.toHaveText(three ?? "");
-  await expect(page.getByText(/overlapped the actual best window on \d+ of the last 14 days/)).toBeVisible();
+  const status = page.getByTestId("status-bar");
+  await expect(status).toContainText(/days? without manual intervention · charging window hit on \d+ of the last 14 days/);
+  for (const [name, href] of [["At home", "/charging"], ["Curious", "/forecast"], ["Data", "/system/api"]])
+    await expect(page.getByRole("link", { name: new RegExp(`^${name}`) })).toHaveAttribute("href", href);
 });
 
 test("forecast ranges show backtest and live days", async ({ page }) => {

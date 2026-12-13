@@ -3,11 +3,18 @@ import { DayChart } from "../components/DayChart";
 import { Arrow, Banner, Empty, Seg } from "../components/ui";
 import { type Status, type WindowMetrics, type Windows, paths } from "../lib/data";
 import { windowTrack } from "../lib/metrics";
-import { ready, staleNote, useCompact, useData, useSite } from "../lib/site";
+import { modeLabel, ready, staleNote, useCompact, useData, useSite } from "../lib/site";
 import { dayLabel, degradedNote, windowClock } from "../lib/text";
 
 export const HOURS = [1, 2, 3, 4, 6] as const;
 export type Hours = (typeof HOURS)[number];
+
+// One entry per audience (design 3a): at home, curious, data.
+const ENTRIES = [
+  { href: "/charging", title: "At home", text: "When to run the wash, the charger or the boiler tomorrow." },
+  { href: "/forecast", title: "Curious", text: "How each day's load compared with the forecasts, ours and Elia's." },
+  { href: "/system/api", title: "Data", text: "Every number on this site as JSON, and the API that serves it." },
+];
 
 export default function Home() {
   const site = useSite();
@@ -34,18 +41,11 @@ export default function Home() {
     );
   }
 
-  const cards = [
-    { href: "/charging", title: "Charging windows", text: "Every window for tomorrow and how the last 14 days went." },
-    { href: "/quality", title: "Quality", text: "Our model against Elia's forecast and a naive baseline." },
-    {
-      href: "/system",
-      title: "How it runs",
-      text:
-        ready(status) && status.unattended_since
-          ? `${status.days_unattended} ${status.days_unattended === 1 ? "day" : "days"} without manual intervention. Runs and decisions, logged.`
-          : "Runs and decisions, logged.",
-    },
-  ];
+  const facts: string[] = [];
+  if (ready(status) && status.unattended_since)
+    facts.push(`${status.days_unattended} ${status.days_unattended === 1 ? "day" : "days"} without manual intervention`);
+  if (track.length) facts.push(`charging window hit on ${hits} of the last ${track.length} days`);
+  const mode = site ? modeLabel(site) : null;
 
   return (
     <>
@@ -53,15 +53,8 @@ export default function Home() {
         <h1 className="display" style={{ maxWidth: 900 }} data-testid="headline">
           {headline}
         </h1>
-        <p className="lead">Lowest expected grid load tomorrow — the best time to charge EV fleets.</p>
-        <div className="row wrap gap-20" style={{ marginTop: 8 }}>
-          <Seg options={HOURS} value={hours} onChange={setHours} label="Charging session length" className="teal-on fill" render={(h) => `${h} h`} />
-          {track.length > 0 && (
-            <span style={{ fontSize: compact ? 14 : 16, color: "var(--color-neutral-800)" }}>
-              The recommended window overlapped the actual best window on {hits} of the last {track.length} days.
-            </span>
-          )}
-        </div>
+        <p className="lead">The hours of lowest expected grid load tomorrow, the best time to charge.</p>
+        <Seg options={HOURS} value={hours} onChange={setHours} label="Charging session length" className="teal-on fill" render={(h) => `${h} h`} />
       </div>
 
       <div className="stack gap-12">
@@ -75,8 +68,8 @@ export default function Home() {
       </div>
 
       <div className="grid-3">
-        {cards.map((c) => (
-          <a key={c.href} className="blueprint card-link" href={c.href}>
+        {ENTRIES.map((c) => (
+          <a key={c.title} className="blueprint card-link" href={c.href}>
             <i className="corner tl" />
             <i className="corner tr" />
             <i className="corner bl" />
@@ -89,6 +82,17 @@ export default function Home() {
           </a>
         ))}
       </div>
+
+      <a className="status-bar" href="/system" data-testid="status-bar">
+        {mode && (
+          <span className={`mode ${mode.kind}`}>
+            <i />
+            <span>{mode.text}</span>
+          </span>
+        )}
+        {facts.length > 0 && <span>· {facts.join(" · ")}</span>}
+        <span className="go">How it runs</span>
+      </a>
     </>
   );
 }

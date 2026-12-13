@@ -322,3 +322,12 @@ code.curl { font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; overf
   .api-facts dd { margin-bottom: 6px; }
 }
 .api-layout > *, .arch-row > *, .arch-costs > * { min-width: 0; }
+
+/* Home status bar (design 3a): mode, unattended days, window hit rate, a link to How it runs. */
+.status-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; padding: 10px 16px; border: 1px solid var(--color-divider); font-size: 14px; text-decoration: none; color: var(--color-neutral-800); }
+.status-bar:hover { background: var(--color-accent-100); color: var(--color-neutral-800); }
+.status-bar .mode { margin-right: 0; }
+.status-bar .go { margin-left: auto; font-weight: 500; color: var(--color-text); }
+@media (max-width: 960px) {
+  .status-bar { font-size: 13px; }
+}
