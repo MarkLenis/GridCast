@@ -1,10 +1,13 @@
 """Read-only endpoints for the site and the snapshot export, on an in-memory store."""
 
 import json
+from collections.abc import Callable
 from datetime import UTC, date, datetime, time, timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
@@ -12,11 +15,15 @@ from fastapi.testclient import TestClient
 from gridcast.api.app import create_app
 from gridcast.api.chain import ForecastService
 from gridcast.api.export import INDEX_FILE, META_FILE, export
+from gridcast.api.prices import PRICE_SOURCE
 from gridcast.api.views import gridcast_series, group_runs
 from gridcast.data.backtest import BACKTEST_SOURCE, backtest_days
 from gridcast.domain.contract import TIMEZONE, day_intervals, local_day_bounds
+from gridcast.errors import SourceUnavailableError
 from gridcast.settings import Settings
+from gridcast.sources.energy_charts import EnergyChartsClient, PricePoint, PriceSeries
 from tests.api_support import MemoryStore, flat_forecast, grid_load
+from tests.conftest import Handler, energy_charts_body, json_response
 
 FIRST = date(2025, 9, 1)
 DAYS = 90
@@ -338,3 +345,58 @@ def test_export_matches_the_live_api(
         live = api.get(path)
         assert live.status_code == 200, path
         assert json.loads((tmp_path / file).read_text()) == live.json(), path
+
+
+def test_export_writes_day_ahead_prices(
+    tmp_path: Path, store: MemoryStore, make_client: Callable[[Handler], httpx.Client]
+) -> None:
+    # Saturday before the autumn clock change: tomorrow has 100 quarter hours.
+    now = datetime(2025, 10, 25, 12, tzinfo=UTC)
+    service = ForecastService(store, None, SETTINGS, clock=lambda: now)
+    seen: list[dict[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(dict(request.url.params))
+        return json_response(energy_charts_body("2025-10-25_2025-10-26"))
+
+    client = EnergyChartsClient(make_client(handler), "https://ec.test", clock=lambda: now)
+    meta = export(service, SETTINGS, tmp_path, partial(client.prices, "BE"))
+
+    assert seen == [{"bzn": "BE", "start": "2025-10-25", "end": "2025-10-26"}]
+    index = json.loads((tmp_path / INDEX_FILE).read_text())
+    assert index["/v1/prices/today"] == "prices/today.json"
+    assert index["/v1/prices/tomorrow"] == "prices/tomorrow.json"
+    assert not any(path.startswith("/v1/prices") for path in meta["missing"])
+    today = json.loads((tmp_path / "prices" / "today.json").read_text())
+    tomorrow = json.loads((tmp_path / "prices" / "tomorrow.json").read_text())
+    assert set(today) == {"day", "zone", "unit", "source", "fetched_at", "timestamps", "price"}
+    assert (today["day"], today["zone"], today["unit"]) == ("2025-10-25", "BE", "EUR/MWh")
+    assert today["source"] == PRICE_SOURCE
+    assert today["fetched_at"] == "2025-10-25T12:00:00Z"
+    assert today["timestamps"][0] == "2025-10-24T22:00:00Z"
+    assert len(today["price"]) == 96
+    assert tomorrow["day"] == "2025-10-26"
+    assert len(tomorrow["timestamps"]) == len(tomorrow["price"]) == 100
+
+
+def test_export_lists_prices_it_could_not_get(tmp_path: Path, service: ForecastService) -> None:
+    today = service.today()
+    only_today = PriceSeries("BE", NOW, tuple(PricePoint(t, 80.0) for t in day_intervals(today)))
+    meta = export(service, SETTINGS, tmp_path, lambda first, last: only_today)
+    index = json.loads((tmp_path / INDEX_FILE).read_text())
+    assert "/v1/prices/today" in index
+    assert "/v1/prices/tomorrow" not in index
+    assert "not published yet" in meta["missing"]["/v1/prices/tomorrow"]
+
+    calls: list[date] = []
+
+    def down(first: date, last: date) -> PriceSeries:
+        calls.append(first)
+        raise SourceUnavailableError("GET https://api.energy-charts.info/price failed")
+
+    meta = export(service, SETTINGS, tmp_path / "down", down)
+    assert calls == [today]  # one request, not one per day
+    assert {p: r for p, r in meta["missing"].items() if p.startswith("/v1/prices")} == {
+        "/v1/prices/today": "GET https://api.energy-charts.info/price failed",
+        "/v1/prices/tomorrow": "GET https://api.energy-charts.info/price failed",
+    }

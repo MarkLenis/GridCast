@@ -3,13 +3,15 @@
 Every file holds the body the live API returns for one request, and `index.json`
 maps each request (path and query) to its file. The site reads the API through its
 proxy when the cluster is up and these files otherwise, with one data layer.
+Day-ahead prices (/v1/prices/*) exist only here: the live API answers them with 404
+and the site falls back to these files.
 """
 
 import json
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -20,6 +22,7 @@ from pydantic import BaseModel
 from gridcast import __version__
 from gridcast.api import views
 from gridcast.api.chain import ForecastService
+from gridcast.api.prices import OneFetch, PriceFetch
 from gridcast.api.schemas import Resolution
 from gridcast.errors import GridcastError
 from gridcast.settings import Settings
@@ -48,7 +51,9 @@ class Request:
     answer: Callable[[], BaseModel]
 
 
-def requests(service: ForecastService, settings: Settings) -> list[Request]:
+def requests(
+    service: ForecastService, settings: Settings, prices: PriceFetch | None = None
+) -> list[Request]:
     lag = settings.watchdog_max_load_lag_minutes
     found = [
         Request("/v1/forecasts/tomorrow", "forecasts/tomorrow.json",
@@ -86,6 +91,14 @@ def requests(service: ForecastService, settings: Settings) -> list[Request]:
         )
     if service.model is not None:
         found.append(Request("/v1/model", "model.json", partial(views.model, service, True)))
+    if prices is not None:
+        today = service.today()
+        tomorrow = today + timedelta(days=1)
+        fetch = OneFetch(prices, today, tomorrow)  # one request for both days
+        for name, day in (("today", today), ("tomorrow", tomorrow)):
+            found.append(
+                Request(f"/v1/prices/{name}", f"prices/{name}.json", partial(fetch.day, day))
+            )
     return found
 
 
@@ -94,12 +107,15 @@ def _write(path: Path, document: Any) -> None:
     path.write_text(json.dumps(document, separators=(",", ":")) + "\n")
 
 
-def export(service: ForecastService, settings: Settings, out: Path) -> dict[str, Any]:
+def export(
+    service: ForecastService, settings: Settings, out: Path, prices: PriceFetch | None = None
+) -> dict[str, Any]:
     """Write every answer the site needs; a request the service cannot answer is left out
-    and listed under `missing`, as the API would have answered it with an error."""
+    and listed under `missing`, as the API would have answered it with an error.
+    With `prices`, today's and tomorrow's day-ahead prices are written too."""
     index: dict[str, str] = {}
     missing: dict[str, str] = {}
-    for request in requests(service, settings):
+    for request in requests(service, settings, prices):
         try:
             body = request.answer()
         except (GridcastError, HTTPException) as exc:
