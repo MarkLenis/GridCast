@@ -15,8 +15,6 @@ export default defineConfig({
     "/tomorrow/solar": "/",
     "/tomorrow/prices": "/",
     "/charging": "/",
-    "/now": "/",
-    "/now/borders": "/",
     "/forecast": "/",
     "/forecast/quality": "/quality",
     "/forecast/model": "/quality/model",

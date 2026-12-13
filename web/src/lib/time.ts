@@ -37,5 +37,6 @@ export function utcOffset(day: string): string {
   return name.replace("GMT", "UTC");
 }
 
-/** "v2" for a model version; registry numbers such as "3" read "v3". */
-export const versionLabel = (v: string | null | undefined) => (v == null ? "–" : /^v/i.test(v) ? v : `v${v}`);
+/** A feature set reads "v2"; a registry version (a bare number) reads "gridcast:3", as in Azure ML,
+ * so the two never look alike. */
+export const versionLabel = (v: string | null | undefined) => (v == null ? "–" : /^\d+$/.test(v) ? `gridcast:${v}` : v);

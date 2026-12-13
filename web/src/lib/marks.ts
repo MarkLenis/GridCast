@@ -10,7 +10,7 @@ export function lifecycleMarks(liveSince: string | null | undefined, decisions: 
   const marks: Mark[] = [];
   if (liveSince) marks.push({ day: liveSince, label: "daily started", short: "start" });
   for (const d of [...decisions].sort((a, b) => a.decided_at.localeCompare(b.decided_at))) {
-    const v = versionLabel(d.features ?? d.model_version);
+    const v = versionLabel(d.model_version ?? d.features);
     // A decision changes what is served from the next day on.
     const next = new Date(new Date(d.decided_at).getTime() + 86_400_000).toISOString();
     if (d.kind === "promoted") marks.push({ day: localDay(next), label: `${v} promoted`, short: v });

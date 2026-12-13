@@ -1,0 +1,8 @@
+---
+import Base from "../../layouts/Base.astro";
+import DataLineage from "../../islands/DataLineage";
+---
+
+<Base title="Data" current="pipeline" description="Where GridCast's data comes from, what the model may know at 09:00, the data contract and the versioned training snapshot.">
+  <DataLineage client:load />
+</Base>

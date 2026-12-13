@@ -1,0 +1,8 @@
+---
+import Base from "../../layouts/Base.astro";
+import Releases from "../../islands/Releases";
+---
+
+<Base title="Releases" current="pipeline" description="Which model serves, how a model gets from Azure ML to AKS through the gate and the canary, and every decision.">
+  <Releases client:load />
+</Base>

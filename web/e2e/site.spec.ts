@@ -4,7 +4,7 @@ import { mockElia } from "./elia-mock";
 
 // The sample snapshot is exported for this moment (see the web workflow).
 const NOW = new Date("2026-12-08T10:00:00Z");
-const PAGES = ["/", "/quality", "/quality/model", "/pipeline", "/pipeline/architecture", "/developers", "/developers/downloads"];
+const PAGES = ["/", "/now", "/now/borders", "/quality", "/quality/model", "/pipeline", "/pipeline/data", "/pipeline/releases", "/pipeline/architecture", "/developers", "/developers/downloads"];
 // The nav's badge comes first; the phone menu holds a second one.
 const badge = (page: Page) => page.locator("[data-mode]").first();
 
@@ -88,7 +88,6 @@ test("without Elia home falls back to the charging window", async ({ page }) => 
 test("old addresses lead to the new pages", async ({ page }) => {
   for (const [from, to] of [
     ["/tomorrow/charging", "/"],
-    ["/now", "/"],
     ["/forecast/quality", "/quality"],
     ["/model", "/quality/model"],
     ["/data", "/developers/downloads"],
@@ -102,7 +101,7 @@ test("old addresses lead to the new pages", async ({ page }) => {
 
 test("downloads list every series with a citation", async ({ page }) => {
   await open(page, "/developers/downloads");
-  await expect(page.locator(".data-table tbody tr")).toHaveCount(6);
+  await expect(page.locator(".data-table tbody tr")).toHaveCount(9);
   await expect(page.getByTestId("cite")).toContainText("Contains data from Elia Open Data (CC BY 4.0)");
 });
 
@@ -131,8 +130,8 @@ test("the API page shows a sample answer for each route", async ({ page }) => {
 
 test("the model page compares every version on the backtest", async ({ page }) => {
   await open(page, "/quality/model");
-  await expect(page.getByTestId("headline")).toHaveText("Model v2 is serving.");
-  await expect(page.getByTestId("versions")).toContainText("v2 · champion");
+  await expect(page.getByTestId("headline")).toHaveText("v2 is serving, on feature set v2.");
+  await expect(page.getByTestId("versions")).toContainText("v2 · serving");
   await expect(page.getByTestId("versions")).toContainText("v1.1 · passed the gate");
 });
 
@@ -145,12 +144,34 @@ test("the phone menu lists every page", async ({ page }, info) => {
   await expect(page).toHaveURL(/\/pipeline\/architecture$/);
 });
 
-test("system shows runs, decisions and the last promotion", async ({ page }) => {
+test("pipeline shows runs, and releases show decisions with their checks", async ({ page }) => {
   await open(page, "/pipeline");
   await expect(page.getByTestId("headline")).toHaveText("22 days without manual intervention.");
   await expect(page.getByTestId("run-title")).toHaveText("daily · succeeded");
-  await expect(page.getByTestId("decisions")).toContainText("Rejected at gate");
+  await open(page, "/pipeline/releases");
+  await expect(page.getByTestId("headline")).toHaveText("v2 is serving, on feature set v2.");
+  await expect(page.getByTestId("release-path")).toContainText("Canary on AKS");
+  const decisions = page.getByTestId("decisions");
+  await expect(decisions).toContainText("Rejected at gate");
+  const passed = decisions.locator("details.decision").filter({ hasText: "Passed gate" }).first();
+  await passed.locator("summary").click();
+  await expect(passed.locator("ul.checks li").first()).toBeVisible();
   await expect(page.getByText(/^Last promotion · 25 Nov/)).toBeVisible();
+});
+
+test("data shows the cutoff, the contract and the training data", async ({ page }) => {
+  await open(page, "/pipeline/data");
+  await expect(page.getByTestId("headline")).toHaveText(/^Load measured up to \d\d:\d\d on \d+ \w{3}\.$/);
+  await expect(page.getByTestId("cutoff")).toContainText("GridCast issues D");
+  await expect(page.getByTestId("lineage")).toContainText("Azure ML data asset");
+  await expect(page.getByTestId("training-data")).toContainText("feature set v2");
+});
+
+test("now names the largest source and the border balance", async ({ page }) => {
+  await open(page, "/now");
+  await expect(page.getByTestId("headline")).toHaveText(/ (is|was) Belgium's largest source of electricity at \d\d:\d\d/);
+  await open(page, "/now/borders");
+  await expect(page.getByTestId("headline")).toHaveText(/^Belgium is (importing|exporting) [\d,]+ MW on balance\.$/);
 });
 
 test("a stale snapshot says so", async ({ page }) => {

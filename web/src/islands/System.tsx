@@ -1,10 +1,9 @@
 import { useMemo, useState } from "react";
 import { Blueprint, Empty } from "../components/ui";
-import { type Decisions, type Forecast, type Runs, type Status, type WorkflowRun, paths } from "../lib/data";
+import { type Runs, type Status, type WorkflowRun, paths } from "../lib/data";
 import { type Cell, duration, runGrid, runNote } from "../lib/runs";
 import { ready, useCompact, useData, useSite } from "../lib/site";
-import { decisionRow } from "../lib/text";
-import { shortDate, versionLabel } from "../lib/time";
+import { shortDate } from "../lib/time";
 
 const FLOW = [
   ["Ingest", "Elia load, Open-Meteo weather"],
@@ -41,67 +40,11 @@ function Detail({ run }: { run: WorkflowRun | null }) {
   );
 }
 
-function Canary({ live, decisions }: { live: boolean; decisions: Decisions | null }) {
-  const [counts, setCounts] = useState<Record<string, number> | null>(null);
-  const [busy, setBusy] = useState(false);
-  const promoted = decisions?.decisions.find((d) => d.kind === "promoted");
-  async function run() {
-    setBusy(true);
-    const seen: Record<string, number> = {};
-    for (let batch = 0; batch < 40; batch++) {
-      const answers = await Promise.all(
-        Array.from({ length: 5 }, () =>
-          fetch("/api/v1/forecasts/tomorrow", { cache: "no-store" })
-            .then((r) => (r.ok ? (r.json() as Promise<Forecast>) : null))
-            .catch(() => null),
-        ),
-      );
-      for (const f of answers) {
-        const key = f ? (f.degraded ? `${f.source} (degraded)` : versionLabel(f.model_version)) : "error";
-        seen[key] = (seen[key] ?? 0) + 1;
-      }
-      setCounts({ ...seen });
-    }
-    setBusy(false);
-  }
-  const shades = ["var(--color-accent-700)", "var(--color-accent-400)", "var(--color-neutral-400)", "var(--color-neutral-700)"];
-  if (!live) {
-    return (
-      <div className="stack gap-12">
-        <div style={{ fontSize: 16 }}>
-          {promoted ? `Last promotion · ${shortDate(promoted.decided_at)}: ${promoted.summary}` : "No candidate has gone through a canary yet."}
-        </div>
-        <div className="sm muted">The live split appears here when the API is on.</div>
-      </div>
-    );
-  }
-  const entries = Object.entries(counts ?? {});
-  return (
-    <div className="stack gap-12">
-      <div className="canary">
-        {entries.length ? entries.map(([k, n], i) => <i key={k} style={{ flex: n, background: shades[i % shades.length] }} />) : <i style={{ flex: 1, background: "var(--color-neutral-200)" }} />}
-      </div>
-      <div className="row wrap gap-20" style={{ fontSize: 16 }}>
-        {entries.map(([k, n], i) => (
-          <span key={k} className="row gap-8">
-            <i className="sw-sq" style={{ background: shades[i % shades.length] }} />
-            {k} · {n} responses
-          </span>
-        ))}
-        <button type="button" className="btn btn-secondary" style={{ marginLeft: "auto", minHeight: 44 }} disabled={busy} onClick={run}>
-          {busy ? "Sending…" : "Send 200 requests to /v1/forecasts/tomorrow"}
-        </button>
-      </div>
-    </div>
-  );
-}
-
 export default function System() {
   const site = useSite();
   const compact = useCompact();
   const status = useData<Status>(paths.status);
   const runs = useData<Runs>(paths.runs);
-  const decisions = useData<Decisions>(paths.decisions);
   const [picked, setPicked] = useState<Cell | null>(null);
   const days = compact ? 14 : 30;
   const grid = useMemo(() => (ready(runs) ? runGrid(runs.runs, runs.end, days) : []), [runs, days]);
@@ -211,61 +154,10 @@ export default function System() {
         <Detail run={selected} />
       </div>
 
-      <div>
-        <h3 style={{ margin: "0 0 10px" }}>Decisions</h3>
-        {ready(decisions) && decisions.decisions.length === 0 && <Empty>No model decision has been logged yet.</Empty>}
-        {ready(decisions) && decisions.decisions.length > 0 && compact && (
-          <div data-testid="decisions">
-            {decisions.decisions.map((d) => {
-              const r = decisionRow(d);
-              return (
-                <div key={d.decided_at + d.kind} className="decision-item">
-                  <div className="row between baseline">
-                    <span className="decision-kind">{r.decision}</span>
-                    <span className="small muted">{r.url ? <a href={r.url}>{r.date}</a> : r.date}</span>
-                  </div>
-                  <div className="sm">{r.model}</div>
-                  <div className="small muted">{[r.numbers, r.reason].filter(Boolean).join(". ")}</div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-        {ready(decisions) && decisions.decisions.length > 0 && !compact && (
-          <div className="scroll-x">
-            <table className="table decisions" data-testid="decisions">
-              <thead>
-                <tr>
-                  <th>Date</th>
-                  <th>Decision</th>
-                  <th>Model</th>
-                  <th>Numbers</th>
-                  <th>Reason</th>
-                </tr>
-              </thead>
-              <tbody>
-                {decisions.decisions.map((d) => {
-                  const r = decisionRow(d);
-                  return (
-                    <tr key={d.decided_at + d.kind}>
-                      <td className="nowrap">{r.url ? <a href={r.url}>{r.date}</a> : r.date}</td>
-                      <td className="nowrap">{r.decision}</td>
-                      <td>{r.model}</td>
-                      <td>{r.numbers}</td>
-                      <td>{r.reason}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      <div>
-        <h3 style={{ margin: "0 0 10px" }}>Canary split</h3>
-        <Canary live={site?.mode === "live"} decisions={ready(decisions) ? decisions : null} />
-      </div>
+      <p className="sm" style={{ margin: 0 }}>
+        Model decisions, the gate's checks and the canary are in <a href="/pipeline/releases">Releases</a>; sources and the data contract in{" "}
+        <a href="/pipeline/data">Data</a>.
+      </p>
     </>
   );
 }

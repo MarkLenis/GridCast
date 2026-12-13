@@ -12,10 +12,10 @@ export const windowRange = (w: { start: string; end: string }, day: string) =>
   `${windowClock(w.start, day)}–${windowClock(w.end, day)}`;
 
 export function chartTitle(f: Forecast): string {
-  if (!f.degraded && f.source === "model") return `GridCast model ${versionLabel(f.model_version)} forecast`;
+  if (!f.degraded && f.source === "model") return `GridCast forecast · ${versionLabel(f.model_version)}`;
   if (f.source === "elia") return "Elia day-ahead forecast";
   if (f.source === "naive") return "Naive baseline forecast";
-  return `GridCast model ${versionLabel(f.model_version)} forecast`;
+  return `GridCast forecast · ${versionLabel(f.model_version)}`;
 }
 
 /** When the forecast was issued, and the interval count on clock-change days. The title names the model. */

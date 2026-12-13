@@ -7,23 +7,30 @@ import Footer from "../islands/Footer";
 interface Props {
   title: string;
   description: string;
-  current?: "tomorrow" | "quality" | "pipeline" | "developers";
+  current?: "tomorrow" | "now" | "quality" | "pipeline" | "developers";
 }
 const { title, description, current } = Astro.props;
-// Four sections, one per question: when to charge, how good the model is, how it runs, how to use it.
+// Five sections: when to charge, the grid right now, how good the model is, how it runs, how to use it.
 const links = [
   { key: "tomorrow", href: "/", label: "Tomorrow" },
+  { key: "now", href: "/now", label: "Now" },
   { key: "quality", href: "/quality", label: "Quality" },
   { key: "pipeline", href: "/pipeline", label: "Pipeline" },
   { key: "developers", href: "/developers", label: "API" },
 ];
 const subLinks: Record<string, { href: string; label: string }[]> = {
+  now: [
+    { href: "/now", label: "Mix" },
+    { href: "/now/borders", label: "Borders" },
+  ],
   quality: [
     { href: "/quality", label: "Accuracy" },
     { href: "/quality/model", label: "Model versions" },
   ],
   pipeline: [
     { href: "/pipeline", label: "Runs" },
+    { href: "/pipeline/data", label: "Data" },
+    { href: "/pipeline/releases", label: "Releases" },
     { href: "/pipeline/architecture", label: "Architecture" },
   ],
   developers: [

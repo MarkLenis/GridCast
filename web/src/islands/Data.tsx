@@ -57,6 +57,7 @@ function elia(dataset: string, select: string, where: string) {
 function sources(origin: string, forecastFile: string | null, historyFile: string | null): Source[] {
   const today = localDay(0);
   const last30 = between(addDays(today, -30), addDays(today, 2));
+  const last7 = between(addDays(today, -7), addDays(today, 1));
   const abs = (f: string | null) => (f ? `${origin}${f}` : "");
   return [
     {
@@ -130,6 +131,36 @@ function sources(origin: string, forecastFile: string | null, historyFile: strin
         return s ? s.hours.map((h) => ({ day: s.day, hour: h.hour, load_mw: h.load, offshore_mw: h.offshore, onshore_mw: h.onshore, solar_mw: h.solar, residual_mw: h.residual, level: h.level })) : [];
       },
       url: `${origin}/`,
+    },
+    {
+      key: "generation",
+      name: "Generation by fuel",
+      what: "Elia (ods201)",
+      step: "15 min",
+      since: "2024",
+      delay: "about a day",
+      licence: "CC BY 4.0, Elia",
+      ...elia("ods201", "datetime,fueltypepublication,generatedpower", last7),
+    },
+    {
+      key: "flows",
+      name: "Cross-border flows",
+      what: "five borders, Elia (ods026)",
+      step: "15 min",
+      since: "2015",
+      delay: "about 30 min (ods160)",
+      licence: "CC BY 4.0, Elia",
+      ...elia("ods026", "datetime,controlarea,physicalflowatborder", last7),
+    },
+    {
+      key: "carbon",
+      name: "Carbon intensity",
+      what: "production and consumption based, Elia (ods192)",
+      step: "1 h",
+      since: "2024",
+      delay: "next day",
+      licence: "CC BY 4.0, Elia",
+      ...elia("ods192", "datetime,production,consumption", last30),
     },
   ];
 }
