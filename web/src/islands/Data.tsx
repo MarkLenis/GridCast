@@ -3,10 +3,9 @@ import { Blueprint } from "../components/ui";
 import { type Forecast, type History, get, paths, snapshotUrl } from "../lib/data";
 import { ELIA_PORTAL, addDays, between, exportUrl, localDay } from "../lib/elia";
 import { loadTomorrow } from "../lib/tomorrow";
-import type { Prices } from "./Prices";
 
 const CITE =
-  "GridCast, github.com/MarkLenis/GridCast. Contains data from Elia Open Data (CC BY 4.0), Energy-Charts and Bundesnetzagentur | SMARD.de (CC BY 4.0) and Open-Meteo.com.";
+  "GridCast, github.com/MarkLenis/GridCast. Contains data from Elia Open Data (CC BY 4.0) and Open-Meteo.com.";
 
 type Rows = Record<string, string | number | null>[];
 
@@ -55,10 +54,9 @@ function elia(dataset: string, select: string, where: string) {
   return { json: exportUrl(dataset, params, "json"), csv: exportUrl(dataset, params, "csv"), url: exportUrl(dataset, params, "csv") };
 }
 
-function sources(origin: string, forecastFile: string | null, historyFile: string | null, pricesFile: string | null): Source[] {
+function sources(origin: string, forecastFile: string | null, historyFile: string | null): Source[] {
   const today = localDay(0);
   const last30 = between(addDays(today, -30), addDays(today, 2));
-  const last7 = between(addDays(today, -7), addDays(today, 1));
   const abs = (f: string | null) => (f ? `${origin}${f}` : "");
   return [
     {
@@ -131,65 +129,20 @@ function sources(origin: string, forecastFile: string | null, historyFile: strin
         const s = (await loadTomorrow()).signal;
         return s ? s.hours.map((h) => ({ day: s.day, hour: h.hour, load_mw: h.load, offshore_mw: h.offshore, onshore_mw: h.onshore, solar_mw: h.solar, residual_mw: h.residual, level: h.level })) : [];
       },
-      url: `${origin}/tomorrow`,
-    },
-    {
-      key: "prices",
-      name: "Day-ahead prices, zone BE",
-      what: "Energy-Charts, SMARD.de",
-      step: "15 min",
-      since: "today",
-      delay: "published by 13:15",
-      licence: "CC BY 4.0",
-      json: pricesFile ?? (() => get("/v1/prices/today")),
-      csv: async () => {
-        const p = await get<Prices>("/v1/prices/today");
-        return p.timestamps.map((t, i) => ({ ts_utc: t, eur_mwh: p.price[i] }));
-      },
-      url: abs(pricesFile),
-    },
-    {
-      key: "generation",
-      name: "Generation by fuel",
-      what: "Elia (ods201)",
-      step: "15 min",
-      since: "2024",
-      delay: "about a day",
-      licence: "CC BY 4.0, Elia",
-      ...elia("ods201", "datetime,fueltypepublication,generatedpower", last7),
-    },
-    {
-      key: "flows",
-      name: "Cross-border flows",
-      what: "five borders, Elia (ods026)",
-      step: "15 min",
-      since: "2015",
-      delay: "about 30 min (ods160)",
-      licence: "CC BY 4.0, Elia",
-      ...elia("ods026", "datetime,controlarea,physicalflowatborder", last7),
-    },
-    {
-      key: "carbon",
-      name: "Carbon intensity",
-      what: "production and consumption based, Elia (ods192)",
-      step: "1 h",
-      since: "2024",
-      delay: "next day",
-      licence: "CC BY 4.0, Elia",
-      ...elia("ods192", "datetime,production,consumption", last30),
+      url: `${origin}/`,
     },
   ];
 }
 
 export default function Data() {
   const [copied, copy] = useCopy();
-  const [files, setFiles] = useState<(string | null)[]>([null, null, null]);
+  const [files, setFiles] = useState<(string | null)[]>([null, null]);
   const [origin, setOrigin] = useState("");
   useEffect(() => {
     setOrigin(window.location.origin);
-    Promise.all([snapshotUrl(paths.tomorrow), snapshotUrl(paths.history(30, "hour")), snapshotUrl("/v1/prices/today")]).then(setFiles);
+    Promise.all([snapshotUrl(paths.tomorrow), snapshotUrl(paths.history(30, "hour"))]).then(setFiles);
   }, []);
-  const list = sources(origin, ...(files as [string | null, string | null, string | null]));
+  const list = sources(origin, ...(files as [string | null, string | null]));
   const open = async (s: Source, kind: "json" | "csv") => {
     const src = s[kind];
     if (typeof src === "string") {
@@ -214,7 +167,7 @@ export default function Data() {
   return (
     <>
       <div className="stack gap-16 start">
-        <h1 className="display">Download every series behind this site.</h1>
+        <h1 className="display">Download every series behind the forecast.</h1>
         <p className="lead">Free to reuse with attribution. Timestamps are UTC.</p>
       </div>
 
@@ -283,7 +236,7 @@ export default function Data() {
           <Blueprint className="kpi">
             <p style={{ margin: 0 }}>
               Every JSON file here is the answer the GridCast API gives to the same request, so code written against the snapshot works against the live API. See the{" "}
-              <a href="/system/api">API</a> page for routes and parameters.
+              <a href="/developers">Routes</a> tab for every route and its parameters.
             </p>
           </Blueprint>
         </section>

@@ -1,16 +1,18 @@
 import { useMemo, useState } from "react";
 import { EChart } from "../components/EChart";
+import { PastLoad } from "../components/PastLoad";
 import { Blueprint, Empty, Seg } from "../components/ui";
+import { WindowTrack } from "../components/Windows";
 import { qualityOption } from "../lib/charts";
-import { type DailyMetrics, type Decisions, paths } from "../lib/data";
+import { type DailyMetrics, type Decisions, type WindowMetrics, paths } from "../lib/data";
 import { lifecycleMarks } from "../lib/marks";
-import { type Agg, type Quality as Q, quality } from "../lib/metrics";
+import { type Agg, type Quality as Q, quality, windowTrack } from "../lib/metrics";
 import { ready, useCompact, useData } from "../lib/site";
 import { dayDate, mw, pct, shortDate, signed, versionLabel } from "../lib/time";
 
-export const PERIODS = ["7 d", "28 d", "90 d", "All"] as const;
+export const PERIODS = ["7 d", "30 d", "90 d", "All"] as const;
 export type Period = (typeof PERIODS)[number];
-const PERIOD_DAYS: Record<Period, number | null> = { "7 d": 7, "28 d": 28, "90 d": 90, All: null };
+const PERIOD_DAYS: Record<Period, number | null> = { "7 d": 7, "30 d": 30, "90 d": 90, All: null };
 
 /** The headline says plainly whether the number is live, backtest or both. */
 export function headline(q: Q, period: Period): string {
@@ -122,9 +124,11 @@ function TypeCard({ title, t }: { title: string; t: Q["byType"]["workday"] }) {
 
 export default function Quality() {
   const compact = useCompact();
-  const [period, setPeriod] = useState<Period>("28 d");
+  const [period, setPeriod] = useState<Period>("30 d");
   const daily = useData<DailyMetrics>(paths.daily);
   const decisions = useData<Decisions>(paths.decisions);
+  const metrics = useData<WindowMetrics>(paths.windowMetrics(3));
+  const track = useMemo(() => (ready(metrics) ? windowTrack(metrics).slice(-14) : []), [metrics]);
   const q = useMemo(() => {
     if (!ready(daily)) return null;
     const n = PERIOD_DAYS[period];
@@ -257,6 +261,18 @@ export default function Quality() {
         </Blueprint>
       </div>
       )}
+
+      <section className="stack gap-12">
+        <PastLoad key={period} range={period} compact={compact} />
+      </section>
+
+      <section className="stack gap-12" data-testid="window-track">
+        <div className="section-title">
+          <h4 className="chart-title">Charging windows</h4>
+          <span className="sm muted">Last 14 days, 3-hour window</span>
+        </div>
+        <WindowTrack track={track} compact={compact} />
+      </section>
     </>
   );
 }

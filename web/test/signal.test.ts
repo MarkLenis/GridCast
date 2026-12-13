@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addDays, between, brussels, midnight } from "../src/lib/elia";
 import { bestBlock, capture, hourly, levelOf, rate, runs, seasonalStart, thresholds, verdict, verdictNote } from "../src/lib/signal";
-import { cheapest, contract } from "../src/islands/Prices";
-import { bestSpan } from "../src/islands/Solar";
 
 describe("Brussels days", () => {
   it("finds local midnight in winter and summer", () => {
@@ -92,25 +90,5 @@ describe("signal", () => {
   it("uses midday in summer and night in winter", () => {
     expect(seasonalStart("2026-07-01", 3)).toBe(12);
     expect(seasonalStart("2026-12-01", 3)).toBe(1);
-  });
-});
-
-describe("prices", () => {
-  it("finds the cheapest block", () => {
-    expect(cheapest([50, 10, 20, -5, 80], 2)).toEqual({ start: 2, mean: 7.5 });
-    expect(cheapest([null, 1], 2)).toBeNull();
-  });
-
-  it("converts an exchange price to a contract price", () => {
-    // 100 €/MWh = 10 c€/kWh, × 1.05 + 1.2, plus 6 % VAT
-    expect(contract(100, 1.05, 1.2)).toBeCloseTo(12.402, 6);
-  });
-});
-
-describe("solar", () => {
-  it("marks the span at half the peak or more", () => {
-    const curve = [0, 2, 6, 10, 6, 2, 0].map((p50, i) => ({ t: String(i), p50, p10: null, p90: null }));
-    expect(bestSpan(curve)).toEqual({ start: 2, end: 5, share: 22 / 26 });
-    expect(bestSpan(curve.map((c) => ({ ...c, p50: 0 })))).toBeNull();
   });
 });

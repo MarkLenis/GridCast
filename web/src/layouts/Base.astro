@@ -7,38 +7,28 @@ import Footer from "../islands/Footer";
 interface Props {
   title: string;
   description: string;
-  current?: "tomorrow" | "now" | "forecast" | "data" | "system";
+  current?: "tomorrow" | "quality" | "pipeline" | "developers";
 }
 const { title, description, current } = Astro.props;
-// Five sections, two levels (design 6j): the second level is the tab row on each page.
+// Four sections, one per question: when to charge, how good the model is, how it runs, how to use it.
 const links = [
-  { key: "tomorrow", href: "/tomorrow", label: "Tomorrow" },
-  { key: "now", href: "/now", label: "Now" },
-  { key: "forecast", href: "/forecast", label: "Forecast" },
-  { key: "data", href: "/data", label: "Data" },
-  { key: "system", href: "/system", label: "System" },
+  { key: "tomorrow", href: "/", label: "Tomorrow" },
+  { key: "quality", href: "/quality", label: "Quality" },
+  { key: "pipeline", href: "/pipeline", label: "Pipeline" },
+  { key: "developers", href: "/developers", label: "API" },
 ];
 const subLinks: Record<string, { href: string; label: string }[]> = {
-  tomorrow: [
-    { href: "/tomorrow", label: "Signal" },
-    { href: "/tomorrow/solar", label: "Solar" },
-    { href: "/tomorrow/prices", label: "Prices" },
-    { href: "/tomorrow/charging", label: "Charging" },
+  quality: [
+    { href: "/quality", label: "Accuracy" },
+    { href: "/quality/model", label: "Model versions" },
   ],
-  now: [
-    { href: "/now", label: "Mix" },
-    { href: "/now/borders", label: "Borders" },
+  pipeline: [
+    { href: "/pipeline", label: "Runs" },
+    { href: "/pipeline/architecture", label: "Architecture" },
   ],
-  forecast: [
-    { href: "/forecast", label: "Load forecast" },
-    { href: "/forecast/quality", label: "Quality" },
-    { href: "/forecast/model", label: "Model" },
-  ],
-  system: [
-    { href: "/system", label: "How it runs" },
-    { href: "/system/architecture", label: "Architecture" },
-    { href: "/system/api", label: "API" },
-    { href: "/system/about", label: "About" },
+  developers: [
+    { href: "/developers", label: "Routes" },
+    { href: "/developers/downloads", label: "Downloads" },
   ],
 };
 const here = Astro.url.pathname.replace(/\.html$/, "").replace(/\/$/, "") || "/";
