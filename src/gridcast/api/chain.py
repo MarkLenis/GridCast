@@ -121,8 +121,8 @@ class ForecastService:
     def forecast(self, day: date) -> ServedForecast:
         try:
             served = self._chain(ForecastRun(day))
-        except StoreUnavailableError as exc:
-            log.warning("database unavailable for %s: %s", day, exc)
+        except StoreUnavailableError:
+            log.warning("database unavailable for %s", day)
         else:
             self._remember(served)
             return served

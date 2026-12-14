@@ -56,7 +56,12 @@ from gridcast.domain.contract import (
     local_day_bounds,
 )
 from gridcast.domain.windows import Window, pick_windows
-from gridcast.errors import InsufficientDataError
+from gridcast.errors import (
+    ContractViolationError,
+    DataValidationError,
+    InsufficientDataError,
+    SourceUnavailableError,
+)
 
 INTERVALS_PER_HOUR = 4
 MAX_HISTORY_DAYS = 1_000
@@ -65,6 +70,18 @@ DEFAULT_HISTORY_DAYS = 7
 MAX_DAYS = {"15min": 14, "hour": 92, "day": MAX_HISTORY_DAYS}
 GRIDCAST_SOURCES = (MODEL_SOURCE, BACKTEST_SOURCE)  # in order of preference
 WORKFLOWS = ("daily", "train", "watchdog")
+# Errors whose message we write ourselves; safe to publish with a run's steps.
+PUBLIC_ERRORS = frozenset(
+    error.__name__
+    for error in (
+        SourceUnavailableError,
+        ContractViolationError,
+        InsufficientDataError,
+        DataValidationError,
+    )
+)
+# Forecast routes answer for days from the history endpoints' reach to a week ahead.
+MAX_AHEAD_DAYS = 7
 
 
 def window_length(hours: float) -> int:
@@ -80,9 +97,14 @@ def resolve_day(service: ForecastService, day: str) -> date:
     if day in named:
         return named[day]
     try:
-        return date.fromisoformat(day)
+        target = date.fromisoformat(day)
     except ValueError as exc:
         raise HTTPException(422, f"not a date: {day}") from exc
+    oldest = today - timedelta(days=MAX_HISTORY_DAYS)
+    newest = today + timedelta(days=MAX_AHEAD_DAYS)
+    if not oldest <= target <= newest:
+        raise HTTPException(422, f"day out of range: {oldest} to {newest}")
+    return target
 
 
 # --- forecasts and windows -------------------------------------------------------
@@ -430,6 +452,15 @@ def _workflow(steps: list[Mapping[str, Any]]) -> str:
     return "local" if all(s["trigger"] == "local" for s in steps) else "daily"
 
 
+def public_error(error: object) -> str | None:
+    """A step's journalled `Type: message` as shown outside: our own errors in full,
+    anything else (driver, library) by its type only, since its text may name hosts or users."""
+    if not isinstance(error, str) or not error:
+        return None
+    name = error.partition(":")[0]
+    return error if name in PUBLIC_ERRORS else name
+
+
 def group_runs(rows: Sequence[Mapping[str, Any]]) -> list[WorkflowRunOut]:
     """Commands of one workflow run (same run URL) as one run; local commands alone."""
     groups: dict[str, list[Mapping[str, Any]]] = {}
@@ -453,7 +484,7 @@ def group_runs(rows: Sequence[Mapping[str, Any]]) -> list[WorkflowRunOut]:
                         started_at=s["started_at"],
                         finished_at=s["finished_at"],
                         target_day=s["target_day"],
-                        error=(s.get("detail") or {}).get("error"),
+                        error=public_error((s.get("detail") or {}).get("error")),
                     )
                     for s in steps
                 ],
