@@ -17,7 +17,8 @@ on:
         default: database
       features:
         description: Feature set
-        type: string
+        type: choice
+        options: [v1, v1.1, v2, no-weekday]
         default: v1
       dry_run:
         description: Only write the job spec; create nothing in Azure
@@ -67,12 +68,12 @@ jobs:
       - name: Start time
         id: start
         run: echo "at=$(date -u +%Y-%m-%dT%H:%M:%S+00:00)" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: ./.github/actions/gridcast-env
 
       # Day-ahead weather for weather feature sets; past years are cached between runs.
       # Without it the snapshot carries no weather and only weatherless sets can train.
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .data/open-meteo
           key: open-meteo-${{ github.run_id }}
@@ -105,7 +106,7 @@ jobs:
       # sign in again after long steps.
       - name: Azure sign-in
         if: env.AZURE_CLIENT_ID != ''
-        uses: azure/login@v2
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
         with:
           client-id: ${{ env.AZURE_CLIENT_ID }}
           tenant-id: ${{ env.AZURE_TENANT_ID }}
@@ -125,16 +126,19 @@ jobs:
         if: env.AZURE_CLIENT_ID != '' && env.DRY_RUN != 'true'
         env:
           VERSION: ${{ steps.snapshot.outputs.version }}
+          LAST_DAY: ${{ steps.snapshot.outputs.last_day }}
+          SHA256: ${{ steps.snapshot.outputs.sha256 }}
+          HAS_WEATHER: ${{ steps.weather.outcome == 'success' }}
         run: |
           if az ml data show --name "$DATA_NAME" --version "$VERSION" --only-show-errors > /dev/null 2>&1; then
             echo "$DATA_NAME:$VERSION exists"
           else
             az ml data create --name "$DATA_NAME" --version "$VERSION" --type uri_file \
               --path .data/history.parquet \
-              --description "Elia load history through ${{ steps.snapshot.outputs.last_day }} (ods001 layout)" \
-              --set tags.source="$SOURCE" tags.last_day="${{ steps.snapshot.outputs.last_day }}" \
-                    tags.weather="${{ steps.weather.outcome == 'success' }}" \
-                    tags.sha256="${{ steps.snapshot.outputs.sha256 }}" tags.commit="$GITHUB_SHA" \
+              --description "Elia load history through $LAST_DAY (ods001 layout)" \
+              --set tags.source="$SOURCE" tags.last_day="$LAST_DAY" \
+                    tags.weather="$HAS_WEATHER" \
+                    tags.sha256="$SHA256" tags.commit="$GITHUB_SHA" \
               --output none
           fi
 
@@ -205,7 +209,7 @@ jobs:
 
       - name: Azure sign-in after the pipeline
         if: steps.job.outcome == 'success'
-        uses: azure/login@v2
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
         with:
           client-id: ${{ env.AZURE_CLIENT_ID }}
           tenant-id: ${{ env.AZURE_TENANT_ID }}
@@ -235,9 +239,11 @@ jobs:
           JOB: ${{ steps.job.outputs.name }}
           DATA: ${{ env.DATA_NAME }}:${{ steps.snapshot.outputs.version }}
           CHAMPION: ${{ steps.reference.outputs.model }}
+          EVALUATION: ${{ steps.gate.outputs.evaluation }}
+          MODEL: ${{ steps.gate.outputs.model }}
         run: |
           mapfile -t tags < <(uv run gridcast pipeline tags \
-            --evaluation "${{ steps.gate.outputs.evaluation }}" --model "${{ steps.gate.outputs.model }}" \
+            --evaluation "$EVALUATION" --model "$MODEL" \
             --tag data="$DATA" --tag commit="$GITHUB_SHA" --tag job="$JOB" \
             --tag compared_with="${CHAMPION:-none}")
           version=$(az ml model create --name "$MODEL_NAME" --type custom_model \
@@ -258,19 +264,23 @@ jobs:
         if: steps.gate.outcome == 'success' && env.GRIDCAST_DATABASE_URL != ''
         env:
           VERSION: ${{ steps.register.outputs.version }}
+          EVALUATION: ${{ steps.gate.outputs.evaluation }}
         run: |
-          uv run gridcast journal gate --evaluation "${{ steps.gate.outputs.evaluation }}" \
+          uv run gridcast journal gate --evaluation "$EVALUATION" \
             ${VERSION:+--model-version "$VERSION"}
 
       - name: Journal the run
         if: ${{ always() && env.GRIDCAST_DATABASE_URL != '' && env.DRY_RUN != 'true' }}
+        env:
+          STARTED_AT: ${{ steps.start.outputs.at }}
+          STATUS: ${{ job.status == 'success' && 'ok' || 'failed' }}
         run: |
-          uv run gridcast journal run --command train --started-at "${{ steps.start.outputs.at }}" \
-            --status "${{ job.status == 'success' && 'ok' || 'failed' }}" || true
+          uv run gridcast journal run --command train --started-at "$STARTED_AT" \
+            --status "$STATUS" || true
 
       - name: Keep job spec and results
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: train-${{ github.run_id }}-${{ github.run_attempt }}
           path: |

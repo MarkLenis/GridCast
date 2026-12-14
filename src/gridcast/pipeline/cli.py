@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from gridcast.data.weather_history import read_weather
+from gridcast.domain.features import FEATURE_SETS
 from gridcast.pipeline import registry, snapshot, steps
 from gridcast.pipeline.tracking import open_tracker
 from gridcast.settings import get_settings
@@ -106,7 +107,8 @@ def register(commands: Any) -> None:
 
     group = commands.add_parser("pipeline", help="Azure ML training pipeline")
     actions = group.add_subparsers(dest="action", required=True)
-    features = {"default": "v1", "help": "feature set"}
+    # The value ends up in the Azure ML job's shell command, so only known names pass.
+    features = {"choices": sorted(FEATURE_SETS), "default": "v1", "help": "feature set"}
 
     step = actions.add_parser("backtest", help="step 1: backtest and log scores")
     step.add_argument("--history", type=Path, required=True)

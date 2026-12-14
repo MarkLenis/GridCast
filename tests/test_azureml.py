@@ -18,6 +18,7 @@ from sqlalchemy import Engine
 
 from gridcast import cli
 from gridcast.data.frames import load_frame
+from gridcast.domain.features import FEATURE_SETS
 from gridcast.modeling import commands
 from gridcast.modeling.history import read_history
 from gridcast.modeling.model import METADATA_FILE, TrainConfig
@@ -276,6 +277,7 @@ def test_component_commands_parse(with_optional: bool) -> None:
     for component in components(AZUREML).values():
         command = component["command"]
         command = re.sub(r"\$\[\[(.*?)\]\]", lambda m: m.group(1) if with_optional else "", command)
+        command = command.replace("${{inputs.features}}", "v1")
         command = re.sub(r"\$\{\{(inputs|outputs)\.(\w+)\}\}", r"/mnt/\2", command)
         argv = shlex.split(command)
         assert argv[0] == "gridcast"
@@ -291,6 +293,23 @@ def test_spec_command(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> Non
     printed = json.loads(capsys.readouterr().out)
     assert printed["out"] == str(out / registry.PIPELINE_FILE)
     assert yaml.safe_load(Path(printed["out"]).read_text())["tags"] == {"commit": "c"}
+
+
+def test_spec_rejects_unknown_features(tmp_path: Path) -> None:
+    """The feature set reaches the job's shell command, so nothing but a known name passes."""
+    argv = ["pipeline", "spec", "--history", "azureml:h:1", "--environment", "azureml:e:1",
+            "--template", str(AZUREML), "--out", str(tmp_path), "--features", "v1; id"]  # fmt: skip
+    with pytest.raises(SystemExit):
+        cli.main(argv)
+    assert not (tmp_path / registry.PIPELINE_FILE).exists()
+
+
+def test_train_workflow_offers_the_known_feature_sets() -> None:
+    workflow = yaml.safe_load((AZUREML.parent / ".github/workflows/train.yml").read_text())
+    # PyYAML reads the key `on` as True.
+    features = workflow[True]["workflow_dispatch"]["inputs"]["features"]
+    assert features["type"] == "choice"
+    assert sorted(features["options"]) == sorted(FEATURE_SETS)
 
 
 # Reference model
