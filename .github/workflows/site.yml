@@ -35,7 +35,7 @@ jobs:
       group: site
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: ./.github/actions/gridcast-env
 
       # The serving model gives /v1/model and the readiness the snapshot reports.
@@ -76,7 +76,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
@@ -91,7 +91,7 @@ jobs:
       # account's static website. It has no /api proxy: the pages fall back to the snapshot.
       # Export and build can outlast the 5-minute OIDC sign-in; sign in again for the upload.
       - name: Azure sign-in
-        uses: azure/login@v2
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
         with:
           client-id: ${{ env.AZURE_CLIENT_ID }}
           tenant-id: ${{ env.AZURE_TENANT_ID }}
