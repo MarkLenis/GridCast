@@ -1,0 +1,17 @@
+name: db-firewall-close
+description: >
+  Remove the PostgreSQL firewall rule that gridcast-env opened for this runner. Run it
+  as the last step of the job with `if: always()`. It signs in again first, since the
+  OIDC sign-in from gridcast-env only lasts a few minutes.
+runs:
+  using: composite
+  steps:
+    - if: env.GRIDCAST_FIREWALL_RULE != ''
+      uses: azure/login@v2
+      with:
+        client-id: ${{ env.AZURE_CLIENT_ID }}
+        tenant-id: ${{ env.AZURE_TENANT_ID }}
+        subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+    - if: env.GRIDCAST_FIREWALL_RULE != ''
+      run: bash "$GITHUB_WORKSPACE/.github/scripts/db-firewall.sh" close
+      shell: bash

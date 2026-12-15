@@ -58,3 +58,8 @@ jobs:
             gh issue create --label watchdog --title "Daily cycle incomplete on $(date -u +%F)" --body-file body.md
           fi
           exit 1
+
+      # Last step: remove the firewall rule gridcast-env opened for this runner.
+      - name: Close the database firewall
+        if: always()
+        uses: ./.github/actions/db-firewall-close

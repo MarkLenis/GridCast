@@ -1,7 +1,8 @@
 name: gridcast-env
 description: >
-  Install gridcast and sign in to Azure over OIDC when configured. PostgreSQL
-  admits GitHub-hosted runners through its Azure-services firewall rule.
+  Install gridcast and sign in to Azure over OIDC when configured. PostgreSQL admits
+  Azure IPs only, and GitHub also runs jobs on AWS, so this opens a firewall rule for
+  the runner's IP when it cannot reach the server; end the job with db-firewall-close.
 runs:
   using: composite
   steps:
@@ -16,3 +17,6 @@ runs:
         client-id: ${{ env.AZURE_CLIENT_ID }}
         tenant-id: ${{ env.AZURE_TENANT_ID }}
         subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+    - if: env.AZURE_CLIENT_ID != ''
+      run: bash "$GITHUB_WORKSPACE/.github/scripts/db-firewall.sh" open
+      shell: bash

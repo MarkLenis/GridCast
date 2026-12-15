@@ -133,3 +133,8 @@ jobs:
           url=$(az storage account show -n "$STORAGE_ACCOUNT" -g "$AZURE_RESOURCE_GROUP" \
             --query primaryEndpoints.web -o tsv)
           echo "Deployed to $url" >> "$GITHUB_STEP_SUMMARY"
+
+      # Last step: remove the firewall rule gridcast-env opened for this runner.
+      - name: Close the database firewall
+        if: always()
+        uses: ./.github/actions/db-firewall-close
