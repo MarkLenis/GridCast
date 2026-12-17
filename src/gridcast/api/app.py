@@ -49,7 +49,8 @@ def model_problem(model: ServingModel | None) -> str | None:
     try:
         trial_forecast(model.model)
     except Exception as exc:  # whatever breaks the trial, the pod must not take traffic
-        return f"trial forecast failed: {exc!r}"
+        log.warning("trial forecast failed: %r", exc)
+        return f"trial forecast failed: {type(exc).__name__}"
     return None
 
 

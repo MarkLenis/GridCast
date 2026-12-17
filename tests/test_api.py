@@ -250,12 +250,25 @@ def test_bad_day(make_service: MakeService, day: str) -> None:
     assert client(make_service()).get(f"/v1/forecasts/{day}").status_code == 422
 
 
+@pytest.mark.parametrize("day", ["0001-01-01", "9999-12-31", TODAY - timedelta(days=1001)])
+def test_day_out_of_range(make_service: MakeService, day: str | date) -> None:
+    api = client(make_service())
+    for path in ("forecasts/{}", "forecasts/{}/elia", "charging-windows/{}"):
+        assert api.get("/v1/" + path.format(day)).status_code == 422
+
+
+def test_a_week_ahead_is_the_last_day_in_range(make_service: MakeService) -> None:
+    api = client(make_service())
+    assert api.get(f"/v1/forecasts/{TODAY + timedelta(days=8)}").status_code == 422
+    assert api.get(f"/v1/forecasts/{TODAY + timedelta(days=7)}").status_code != 422
+
+
 def test_unavailable_is_503_with_retry_after(make_service: MakeService, load: pd.DataFrame) -> None:
     store = MemoryStore(load)
     api = client(make_service(store))
-    far = api.get(f"/v1/forecasts/{TOMORROW + timedelta(days=30)}")
-    assert far.status_code == 503
-    assert far.headers["retry-after"] == "120"
+    early = api.get(f"/v1/forecasts/{FIRST - timedelta(days=30)}")  # before any history
+    assert early.status_code == 503
+    assert early.headers["retry-after"] == "120"
     store.down = True
     down = api.get(f"/v1/forecasts/{PAST}")
     assert (down.status_code, down.headers["retry-after"]) == (503, "120")

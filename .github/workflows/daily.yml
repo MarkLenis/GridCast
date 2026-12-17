@@ -49,7 +49,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: ./.github/actions/gridcast-env
       - name: Migrate
         run: uv run gridcast db upgrade --wait 600
@@ -69,7 +69,7 @@ jobs:
         run: uv run gridcast report >> "$GITHUB_STEP_SUMMARY"
       - name: Keep raw responses
         if: ${{ !cancelled() && vars.GRIDCAST_RAW_STORE_URL == '' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: raw-${{ github.run_id }}-${{ github.run_attempt }}
           path: .data/raw

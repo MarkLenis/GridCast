@@ -16,7 +16,7 @@ from gridcast.api.app import create_app
 from gridcast.api.chain import ForecastService
 from gridcast.api.export import INDEX_FILE, META_FILE, export
 from gridcast.api.prices import PRICE_SOURCE
-from gridcast.api.views import gridcast_series, group_runs
+from gridcast.api.views import gridcast_series, group_runs, public_error
 from gridcast.data.backtest import BACKTEST_SOURCE, backtest_days
 from gridcast.domain.contract import TIMEZONE, day_intervals, local_day_bounds
 from gridcast.errors import SourceUnavailableError
@@ -287,8 +287,21 @@ def test_runs_group_commands_by_workflow_run(api: TestClient) -> None:
     failed = runs[1]
     assert failed["status"] == "failed"
     assert [s["command"] for s in failed["steps"]] == ["ingest", "evaluate"]
-    assert failed["steps"][1]["error"] == "Boom: no"
+    assert failed["steps"][1]["error"] == "Boom"
     assert runs[0]["trigger"] == "manual"
+
+
+@pytest.mark.parametrize(
+    ("journalled", "shown"),
+    [
+        ("SourceUnavailableError: GET https://example.org failed",) * 2,
+        ('OperationalError: connection to server at "10.0.0.4" failed', "OperationalError"),
+        ("", None),
+        (None, None),
+    ],
+)
+def test_only_own_errors_are_published_in_full(journalled: str | None, shown: str | None) -> None:
+    assert public_error(journalled) == shown
 
 
 def test_local_runs_stay_apart() -> None:

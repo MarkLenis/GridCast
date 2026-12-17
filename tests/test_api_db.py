@@ -119,7 +119,8 @@ def test_api_computes_stores_and_survives_outage(filled: Engine, model: ServingM
 
 def test_unreachable_database() -> None:
     store = SqlStore(unreachable())
-    with pytest.raises(StoreUnavailableError):
+    # Nothing of the driver's message (server, port, user) reaches the client.
+    with pytest.raises(StoreUnavailableError, match=r"^database unavailable$"):
         store.stored_forecasts(LAST)
     with pytest.raises(StoreUnavailableError):
         store.load(NOW, NOW)

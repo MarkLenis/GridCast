@@ -31,8 +31,8 @@ jobs:
       GRIDCAST_TEST_DATABASE_URL: postgresql+psycopg://gridcast:gridcast@localhost:5432/gridcast_test
       GRIDCAST_REQUIRE_DB: "1"
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
         with:
           enable-cache: true
       - run: uv sync --locked
@@ -48,9 +48,9 @@ jobs:
   image:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/build-push-action@v6
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           load: true
@@ -85,7 +85,7 @@ jobs:
       # Only satisfies the parameter file's length check; nothing is deployed.
       GRIDCAST_PG_ADMIN_PASSWORD: ci-placeholder-password
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Install Bicep
         run: |
           curl -fsSL -o bicep "https://github.com/Azure/bicep/releases/download/${BICEP_VERSION}/bicep-linux-x64"
@@ -104,8 +104,8 @@ jobs:
     env:
       GRIDCAST_DATABASE_URL: postgresql+psycopg://gridcast:gridcast@localhost:5432/gridcast
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
         with:
           enable-cache: true
       - run: uv sync --locked
@@ -138,15 +138,15 @@ jobs:
         run: uv run gridcast train --history .data/e2e/history.parquet --out models/serving
 
       # Two versions of one image: the second differs only in its model version.
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/build-push-action@v6
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           load: true
           tags: gridcast:e2e-1
           build-args: MODEL_VERSION=e2e-1
           cache-from: type=gha
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           load: true
@@ -160,7 +160,7 @@ jobs:
         run: |
           kubectl create namespace argo-rollouts
           kubectl apply -n argo-rollouts --server-side \
-            -f "https://github.com/argoproj/argo-rollouts/releases/download/$ARGO_ROLLOUTS_VERSION/install.yaml"
+            -f "$ARGO_ROLLOUTS_MANIFEST"
           kubectl rollout status -n argo-rollouts deployment/argo-rollouts --timeout 3m
 
       - name: Canary end to end

@@ -1,5 +1,6 @@
 """Database access for the API behind a narrow interface; tests use an in-memory one."""
 
+import logging
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -16,6 +17,8 @@ from gridcast.settings import Settings
 from gridcast.storage import repository
 
 FORECASTS = repository.FORECASTS
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -108,7 +111,9 @@ class SqlStore:
             with self._engine.connect() as conn:
                 yield conn
         except (OperationalError, InterfaceError) as exc:
-            raise StoreUnavailableError(str(exc.orig or exc).strip()) from exc
+            # The driver names the server and the user: for the log, never for clients.
+            log.warning("database unavailable: %s", str(exc.orig or exc).strip())
+            raise StoreUnavailableError("database unavailable") from exc
 
     def stored_forecasts(self, day: date) -> list[StoredForecast]:
         query = (
