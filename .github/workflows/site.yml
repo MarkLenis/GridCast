@@ -58,6 +58,11 @@ jobs:
           echo "dir=$dir" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+      # An export while PostgreSQL is unreachable would publish an empty site.
+      - name: Wait for the database
+        if: env.GRIDCAST_DATABASE_URL != ''
+        run: uv run gridcast db upgrade --wait 600
+
       - name: Export snapshot
         env:
           GRIDCAST_MODEL_VERSION: ${{ steps.model.outputs.version }}
