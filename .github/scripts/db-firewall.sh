@@ -29,18 +29,18 @@ case "${1:-}" in
     now=$(date +%s)
     rule="gh-$now-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$(openssl rand -hex 3)"
 
-    for old in $(az postgres flexible-server firewall-rule list -g "$group" -n "$server" \
+    for old in $(az postgres flexible-server firewall-rule list -g "$group" --server-name "$server" \
         --query "[?starts_with(name, 'gh-')].name" -o tsv); do
       created=$(echo "$old" | cut -d- -f2)
       if [[ "$created" =~ ^[0-9]+$ ]] && [ $((now - created)) -gt 21600 ]; then
         echo "Removing stale rule $old"
-        az postgres flexible-server firewall-rule delete -g "$group" -n "$server" \
+        az postgres flexible-server firewall-rule delete -g "$group" --server-name "$server" \
           --rule-name "$old" --yes --only-show-errors || true
       fi
     done
 
     echo "Opening $server to $ip as $rule"
-    az postgres flexible-server firewall-rule create -g "$group" -n "$server" --rule-name "$rule" \
+    az postgres flexible-server firewall-rule create -g "$group" --server-name "$server" --rule-name "$rule" \
       --start-ip-address "$ip" --end-ip-address "$ip" --only-show-errors -o none
     {
       echo "GRIDCAST_FIREWALL_GROUP=$group"
@@ -53,7 +53,7 @@ case "${1:-}" in
       exit 0
     fi
     echo "Closing $server rule $GRIDCAST_FIREWALL_RULE"
-    az postgres flexible-server firewall-rule delete -g "$GRIDCAST_FIREWALL_GROUP" -n "$server" \
+    az postgres flexible-server firewall-rule delete -g "$GRIDCAST_FIREWALL_GROUP" --server-name "$server" \
       --rule-name "$GRIDCAST_FIREWALL_RULE" --yes --only-show-errors
     ;;
   *)
