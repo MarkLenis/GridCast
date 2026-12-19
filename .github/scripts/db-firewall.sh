@@ -35,12 +35,12 @@ case "${1:-}" in
       if [[ "$created" =~ ^[0-9]+$ ]] && [ $((now - created)) -gt 21600 ]; then
         echo "Removing stale rule $old"
         az postgres flexible-server firewall-rule delete -g "$group" --server-name "$server" \
-          --rule-name "$old" --yes --only-show-errors || true
+          --name "$old" --yes --only-show-errors || true
       fi
     done
 
     echo "Opening $server to $ip as $rule"
-    az postgres flexible-server firewall-rule create -g "$group" --server-name "$server" --rule-name "$rule" \
+    az postgres flexible-server firewall-rule create -g "$group" --server-name "$server" --name "$rule" \
       --start-ip-address "$ip" --end-ip-address "$ip" --only-show-errors -o none
     {
       echo "GRIDCAST_FIREWALL_GROUP=$group"
@@ -54,7 +54,7 @@ case "${1:-}" in
     fi
     echo "Closing $server rule $GRIDCAST_FIREWALL_RULE"
     az postgres flexible-server firewall-rule delete -g "$GRIDCAST_FIREWALL_GROUP" --server-name "$server" \
-      --rule-name "$GRIDCAST_FIREWALL_RULE" --yes --only-show-errors
+      --name "$GRIDCAST_FIREWALL_RULE" --yes --only-show-errors
     ;;
   *)
     echo "usage: $0 open|close" >&2
